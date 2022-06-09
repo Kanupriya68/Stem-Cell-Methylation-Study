@@ -2,6 +2,7 @@ library(tidyverse)
 library(viridis)
 library(ChAMP)
 library(readxl)
+library(ggpubr)
 
 source(here::here("src", "globals.R"))
 
@@ -111,20 +112,39 @@ metadata_cell_line_df <- metadata_cell_line_df %>%
   bind_rows(missing_options)
 metadata_cell_line_df %>% ggplot() +
   geom_tile(aes(x=as.character(Slide), y=cell_line, fill=total_samples)) +
-  scale_fill_viridis("Number of samples") +
-  xlab("Slide") +
-  ylab("Cell line")
+  scale_fill_viridis("Number of samples", option="magma") +
+  scale_x_discrete("Slide", guide=guide_axis(angle = 45)) +
+  ylab("Cell line") +
+  theme_classic() +
+  theme(aspect.ratio=1.0) -> p1
 
-champ_combat_file <- file.path(champ_result_dir, "champ_combat.rds")
-if(!file.exists(champ_combat_file)){
-# Remove batch effects
-  champ_combat <- champ.runCombat(beta = champ_norm,
-                                pd = champ_load$pd,
-                                batchname = c("Slide"))
-  saveRDS(champ_combat, champ_combat_file)
-}else{
-  champ_combat <- readRDS(file=champ_combat_file)
-}
+metadata_diff_process_df <- champ_load$pd %>%
+  group_by(Slide, diff_process) %>%
+  summarise(total_samples=n()) %>%
+  ungroup()
+missing_options <-  metadata_diff_process_df %>%
+  tidyr::expand(Slide, diff_process) %>%
+  anti_join(metadata_diff_process_df) %>%
+  mutate(total_samples=0)
+
+metadata_diff_process_df <- metadata_diff_process_df %>%
+  bind_rows(missing_options)
+metadata_diff_process_df %>% ggplot() +
+  geom_tile(aes(x=as.character(Slide), y=diff_process, fill=total_samples)) +
+  scale_fill_viridis("Number of samples", option="magma") +
+  scale_x_discrete("Slide", guide=guide_axis(angle = 45)) +
+  ylab("Diff process") +
+  theme_classic() +
+  theme(aspect.ratio=1.0)-> p2
+
+# Plot distribution of samples
+pdf(file.path(fig_dir, "sample_slide_distribution.pdf"), 8, 6)
+print(ggarrange(p1, p2, labels=c("a) Cell line", "b) Diff process")))
+dev.off()
+
+# Due to the high correlation between differentiation process, cell line and
+# the slide number, we DON'T want to remove batch effects as that might regress
+# out the signal we're trying to observe.
 
 # Determine differentially methylated probes
 champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.Rdata")
