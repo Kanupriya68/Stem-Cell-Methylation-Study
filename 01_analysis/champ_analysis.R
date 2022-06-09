@@ -1,4 +1,5 @@
 library(tidyverse)
+library(viridis)
 library(ChAMP)
 library(readxl)
 
@@ -89,14 +90,31 @@ champ_norm <- champ.norm(
   cores = 4,
   resultsDir = champ_result_dir,
   arraytype = "EPIC"
-)
+) %>% as.data.frame()
 
 # Run Singular Value Decomposition
 champ.SVD(
   beta = champ_norm,
-  pd = champ_load$pd %>% select(Sample_Name, Sample_Group, Sample_Group_Precise, Slide, Array),
-  resultsDir = paste0(champ_result_dir, "/")
-)
+  pd = champ_load$pd,
+  resultsDir = paste0(champ_result_dir, "/"))
+
+metadata_cell_line_df <- champ_load$pd %>%
+  group_by(Slide, cell_line) %>%
+  summarise(total_samples=n()) %>%
+  ungroup()
+missing_options <-  metadata_cell_line_df %>%
+  tidyr::expand(Slide, cell_line) %>%
+  anti_join(metadata_cell_line_df) %>%
+  mutate(total_samples=0)
+
+metadata_cell_line_df <- metadata_cell_line_df %>%
+  bind_rows(missing_options)
+metadata_cell_line_df %>% ggplot() +
+  geom_tile(aes(x=as.character(Slide), y=cell_line, fill=total_samples)) +
+  scale_fill_viridis("Number of samples") +
+  xlab("Slide") +
+  ylab("Cell line")
+
 champ_combat_file <- file.path(champ_result_dir, "champ_combat.rds")
 if(!file.exists(champ_combat_file)){
 # Remove batch effects
