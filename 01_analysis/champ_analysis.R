@@ -1,5 +1,6 @@
 library(tidyverse)
 library(ChAMP)
+library(readxl)
 
 source(here::here("src", "globals.R"))
 
@@ -9,33 +10,59 @@ if (!file.exists(champ_result_file)) {
 } else{
   champ_load <- readRDS(champ_result_file)
 }
-# Modify the sample groups
-champ_load$pd <- champ_load$pd %>%
+reference_df <- read_excel(file.path(data_dir, "samples_for_DNA_methylation_21MAR2022.xlsx")) %>%
+  rename(`Description 1`="sample_name",
+         `Sample_ID`="sample_reference") %>%
+  select(sample_name, sample_reference) %>%
   mutate(
-    Cell_ID = ifelse(
-      str_detect(Sample_Name, "HEK"),
-      "HEK293Fs",
-      str_replace(Sample_Name, regex("Sample [0-9] R[0-9] "), "")
+    sample_reference = str_extract(sample_reference, regex("SCED[0-9]+")),
+    run = parse_number(str_extract(sample_name, regex("Run [0-9]*"))),
+    day=parse_number(str_extract(sample_name, regex("D[0-9]"))),
+    cell_line = case_when(
+      str_detect(tolower(sample_name), "rcib10") ~ "RCiB10",
+      str_detect(tolower(sample_name), "qh01") ~ "QH01",
+      str_detect(tolower(sample_name), "cl01") ~ "CL01",
+      str_detect(tolower(sample_name), "l01") ~ "L01",
+      str_detect(tolower(sample_name), "h20") ~ "Water blank",
+      str_detect(tolower(sample_name), "water") ~ "Water blank"
     ),
-    Sample_Group_Precise = ifelse(
-      str_detect(Sample_Name, "HEK"),
-      "HEK293Fs",
-      str_extract(Sample_Name, regex("LSA[0-9]*"))
-    ),
-    Sample_Group = ifelse(
-      Sample_Group_Precise == "HEK293Fs",
-      "HEK293Fs",
-      ifelse(Sample_Group_Precise %in% c("LSA255", "LSA258"),
-             "LSA1",
-             "LSA2")
-    ),
-    Slide = as.character(Slide)
-  )
+    diff_process = case_when(
+      str_detect(tolower(sample_name), "endo") ~ "Endo",
+      str_detect(tolower(sample_name), "meso") ~ "Meso",
+      str_detect(tolower(sample_name), "ecto") ~ "Ecto",
+      TRUE ~ "Pluri"
+    )
+  ) %>% distinct()
+champ_load$pd <- champ_load$pd %>%
+  mutate(sample_reference = str_extract(Sample_Name, regex("SCED[0-9]+"))) %>%
+  left_join(reference_df %>% select(sample_reference, run, day, cell_line, diff_process))
+# # Modify the sample groups
+# champ_load$pd <- champ_load$pd %>%
+#   mutate(
+#     Cell_ID = ifelse(
+#       str_detect(Sample_Name, "HEK"),
+#       "HEK293Fs",
+#       str_replace(Sample_Name, regex("Sample [0-9] R[0-9] "), "")
+#     ),
+#     Sample_Group_Precise = ifelse(
+#       str_detect(Sample_Name, "HEK"),
+#       "HEK293Fs",
+#       str_extract(Sample_Name, regex("LSA[0-9]*"))
+#     ),
+#     Sample_Group = ifelse(
+#       Sample_Group_Precise == "HEK293Fs",
+#       "HEK293Fs",
+#       ifelse(Sample_Group_Precise %in% c("LSA255", "LSA258"),
+#              "LSA1",
+#              "LSA2")
+#     ),
+#     Slide = as.character(Slide)
+#   )
 if (!file.exists(file.path(champ_result_dir, "raw_densityPlot.pdf"))) {
   champ.QC(
     resultsDir = champ_result_dir,
     beta = champ_load$beta,
-    pheno = champ_load$pd$Sample_Group
+    pheno = champ_load$pd$Slide
   )
 }
 
