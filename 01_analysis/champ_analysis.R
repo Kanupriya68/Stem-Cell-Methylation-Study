@@ -58,20 +58,35 @@ champ_load$pd <- champ_load$pd %>%
 #     ),
 #     Slide = as.character(Slide)
 #   )
-if (!file.exists(file.path(champ_result_dir, "raw_densityPlot.pdf"))) {
+qc_diff_dir <- file.path(fig_dir, "QC_diff_process")
+qc_cell_line_dir <- file.path(fig_dir, "QC_cell_line")
+for(each in c(qc_diff_dir, qc_cell_line_dir)){
+  if(!dir.exists(each)){
+    dir.create(each)
+  }
+}
+if (!file.exists(file.path(qc_diff_dir, "raw_densityPlot.pdf"))) {
   champ.QC(
-    resultsDir = champ_result_dir,
+    resultsDir = qc_diff_dir,
     beta = champ_load$beta,
-    pheno = champ_load$pd$Slide
+    pheno = champ_load$pd$diff_process,
+    Feature.sel = "SVD"
   )
 }
-
+if (!file.exists(file.path(fig_dir, "QC_cell_line", "raw_densityPlot.pdf"))) {
+  champ.QC(
+    resultsDir = qc_cell_line_dir,
+    beta = champ_load$beta,
+    pheno = champ_load$pd$cell_line,
+    Feature.sel = "SVD"
+  )
+}
 # QC.GUI(beta=champ_load$beta, pheno=champ_load$pd, arraytype="EPIC")
 
 
 champ_norm <- champ.norm(
   beta = champ_load$beta,
-  cores = 2,
+  cores = 4,
   resultsDir = champ_result_dir,
   arraytype = "EPIC"
 )
