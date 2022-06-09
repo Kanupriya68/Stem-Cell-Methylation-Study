@@ -1,0 +1,119 @@
+library(tidyverse)
+library(ChAMP)
+
+source(here::here("src", "globals.R"))
+
+if (!file.exists(champ_result_file)) {
+  champ_load <- champ.load(directory = champ_dir, arraytype = "EPIC")
+  saveRDS(champ_load, champ_result_file)
+} else{
+  champ_load <- readRDS(champ_result_file)
+}
+# Modify the sample groups
+champ_load$pd <- champ_load$pd %>%
+  mutate(
+    Cell_ID = ifelse(
+      str_detect(Sample_Name, "HEK"),
+      "HEK293Fs",
+      str_replace(Sample_Name, regex("Sample [0-9] R[0-9] "), "")
+    ),
+    Sample_Group_Precise = ifelse(
+      str_detect(Sample_Name, "HEK"),
+      "HEK293Fs",
+      str_extract(Sample_Name, regex("LSA[0-9]*"))
+    ),
+    Sample_Group = ifelse(
+      Sample_Group_Precise == "HEK293Fs",
+      "HEK293Fs",
+      ifelse(Sample_Group_Precise %in% c("LSA255", "LSA258"),
+             "LSA1",
+             "LSA2")
+    ),
+    Slide = as.character(Slide)
+  )
+if (!file.exists(file.path(champ_result_dir, "raw_densityPlot.pdf"))) {
+  champ.QC(
+    resultsDir = champ_result_dir,
+    beta = champ_load$beta,
+    pheno = champ_load$pd$Sample_Group
+  )
+}
+
+# QC.GUI(beta=champ_load$beta, pheno=champ_load$pd, arraytype="EPIC")
+
+
+champ_norm <- champ.norm(
+  beta = champ_load$beta,
+  cores = 2,
+  resultsDir = champ_result_dir,
+  arraytype = "EPIC"
+)
+
+# Run Singular Value Decomposition
+champ.SVD(
+  beta = champ_norm,
+  pd = champ_load$pd %>% select(Sample_Name, Sample_Group, Sample_Group_Precise, Slide, Array),
+  resultsDir = paste0(champ_result_dir, "/")
+)
+champ_combat_file <- file.path(champ_result_dir, "champ_combat.rds")
+if(!file.exists(champ_combat_file)){
+# Remove batch effects
+  champ_combat <- champ.runCombat(beta = champ_norm,
+                                pd = champ_load$pd,
+                                batchname = c("Slide"))
+  saveRDS(champ_combat, champ_combat_file)
+}else{
+  champ_combat <- readRDS(file=champ_combat_file)
+}
+
+# Determine differentially methylated probes
+champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.Rdata")
+if (!file.exists(champ_dmp_file)) {
+  champ_dmp <- champ.DMP(beta = champ_combat,
+                         pheno = champ_load$pd$Sample_Group)
+  all_dmp <- NULL
+  for (n in names(champ_dmp)) {
+    tmp <- champ_dmp[[n]] %>%
+      mutate(comparison = n)
+    if (is.null(all_dmp)) {
+      all_dmp <- tmp
+    } else{
+      all_dmp <- all_dmp %>% bind_rows(tmp)
+    }
+  }
+  save(champ_dmp, all_dmp, file = champ_dmp_file)
+} else{
+  load(champ_dmp_file)
+}
+
+DMP.GUI(DMP = champ_dmp[[2]],
+        beta = champ_norm,
+        pheno = champ_load$pd$Sample_Group)
+
+champ_dmr <- champ.DMR(beta = champ_norm,
+                       pheno = champ_load$pd$Sample_Group,
+                       method = "Bumphunter")
+
+gsea_gmr_output <- NULL
+for(comparison in names(champ_dmp)){
+  champ_gsea <- champ.GSEA(
+    beta = champ_norm,
+    DMP = champ_dmp[[comparison]],
+    DMR = champ_dmr,
+    arraytype = "EPIC",
+    adjPval = 0.05,
+    method = "fisher",
+    pheno = champ_load$pd$Sample_Group
+  )
+  tmp_gsea_gmr_output <- champ_gsea[["DMR"]] %>% data.frame() %>%
+    mutate(comparison=comparison)
+  if(!is.null(gsea_gmr_output)){
+    gsea_gmr_output <- gsea_gmr_output %>%
+      bind_rows(tmp_gsea_gmr_output)
+  }else{
+    gsea_gmr_output <- tmp_gsea_gmr_output
+  }
+}
+
+gsea_gmr_output %>%
+  write.csv(file.path(data_dir, "epic_gsea_champ.csv"))
