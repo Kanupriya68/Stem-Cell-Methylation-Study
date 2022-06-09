@@ -3,6 +3,9 @@ library(viridis)
 library(ChAMP)
 library(readxl)
 library(ggpubr)
+library(factoextra)
+library(umap)
+
 
 source(here::here("src", "globals.R"))
 
@@ -12,6 +15,7 @@ if (!file.exists(champ_result_file)) {
 } else{
   champ_load <- readRDS(champ_result_file)
 }
+
 reference_df <- read_excel(file.path(data_dir, "samples_for_DNA_methylation_21MAR2022.xlsx")) %>%
   rename(`Description 1`="sample_name",
          `Sample_ID`="sample_reference") %>%
@@ -145,6 +149,10 @@ dev.off()
 # Due to the high correlation between differentiation process, cell line and
 # the slide number, we DON'T want to remove batch effects as that might regress
 # out the signal we're trying to observe.
+
+champ_norm %>% saveRDS(file.path(data_dir, "champ_norm.rds"))
+champ_load$pd %>% saveRDS(file.path(data_dir, "sample_df.rds"))
+
 
 # Determine differentially methylated probes
 champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.rds")
