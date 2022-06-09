@@ -147,28 +147,32 @@ dev.off()
 # out the signal we're trying to observe.
 
 # Determine differentially methylated probes
-champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.Rdata")
+champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.rds")
 if (!file.exists(champ_dmp_file)) {
-  champ_dmp <- champ.DMP(beta = champ_combat,
-                         pheno = champ_load$pd$Sample_Group)
-  all_dmp <- NULL
-  for (n in names(champ_dmp)) {
-    tmp <- champ_dmp[[n]] %>%
-      mutate(comparison = n)
-    if (is.null(all_dmp)) {
-      all_dmp <- tmp
-    } else{
-      all_dmp <- all_dmp %>% bind_rows(tmp)
+  all_dmp <- list()
+  for(deg_type in c("cell_line", "diff_process")){
+    champ_dmp <- champ.DMP(beta = champ_norm,
+                           pheno = champ_load$pd[[deg_type]])
+    tmp_dmp <- NULL
+    for (n in names(champ_dmp)) {
+      tmp <- champ_dmp[[n]] %>%
+        mutate(comparison = n)
+      if (is.null(tmp_dmp)) {
+        tmp_dmp <- tmp
+      } else{
+        tmp_dmp <- tmp_dmp %>% bind_rows(tmp)
+      }
     }
+    all_dmp[deg_type] <- tmp_dmp
   }
-  save(champ_dmp, all_dmp, file = champ_dmp_file)
-} else{
-  load(champ_dmp_file)
+  saveRDS(all_dmp, file=champ_dmp_file)
+}else{
+  all_dmp <- readRDS(champ_dmp_file)
 }
 
 DMP.GUI(DMP = champ_dmp[[2]],
         beta = champ_norm,
-        pheno = champ_load$pd$Sample_Group)
+        pheno = champ_load$pd$cell_line)
 
 champ_dmr <- champ.DMR(beta = champ_norm,
                        pheno = champ_load$pd$Sample_Group,
