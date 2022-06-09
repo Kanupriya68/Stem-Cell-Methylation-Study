@@ -7,4 +7,7 @@ if(!dir.exists(champ_result_dir)){
   dir.create(champ_result_dir)
 }
 champ_result_file <- file.path(champ_result_dir, "champ_load.rds")
-
+fig_dir <- file.path(here::here("figures"))
+if(!dir.exists(fig_dir)){
+  dir.create(fig_dir)
+}
