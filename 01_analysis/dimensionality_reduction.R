@@ -20,7 +20,7 @@ pca_res <- prcomp(champ_norm %>% t(), scale=T, center=T)
 pca_df <- pca_res$x %>%
   as.data.frame() %>%
   rownames_to_column(var="Sample_Name") %>%
-  left_join(champ_load$pd)
+  left_join(sample_df)
 
 var_percent <- get_eigenvalue(pca_res) %>% pull(variance.percent) %>% round(digits = 2)
 
@@ -57,31 +57,62 @@ pdf(file.path(figure_dir, "epic_cira_pca_day.pdf"), 8, 5)
 print(pca_samples)
 dev.off()
 
+
+
 # Same thing, but a UMAP
-umap_df <- champ_norm %>% t() %>% as.data.frame() %>%
-  rownames_to_column("Sample_Name") %>%
-  left_join(champ_load$pd) %>% head()
-matrix_df <- champ_norm
-select(sample_reference,
-       sample_name,
-       gene_name,
-       normalised_geometric_mean) %>%
-  distinct() %>%
-  pivot_wider(
-    id_cols = c(sample_reference, sample_name),
-    names_from = gene_name,
-    values_from = normalised_geometric_mean
-  ) %>%
-  ungroup() %>%
-  mutate_all( ~ replace(., is.na(.), 0)) %>%
-  mutate(
-    sample_name = ifelse(sample_name == "0", sample_reference, sample_name),
-    `NA` = NA
-  ) %>%
-  select(-`NA`) %>% unnest() %>%
-  drop_na()
-pluri_map_df <- run_umap(pluri_df, housekeeping_genes = housekeeping_genes)
-pluri_map_df %>% ggplot(aes(x=UMAP1, y=UMAP2, colour=cell_line)) +
+m <-
+  as.matrix(pca_df %>% select(
+    -c(
+      Sample_Well,
+      Sample_Plate,
+      Sample_Group,
+      Pool_ID,
+      Slide,
+      Array,
+      sample_reference,
+      run,
+      day,
+      cell_line,
+      diff_process,
+      Sample_Name
+    )
+  ))
+rownames(m) <- pca_df$Sample_Name
+u <- umap(m)
+u_layout <-
+  u$layout %>% data.frame() %>% rownames_to_column("sample_name_unique")
+names(u_layout) <- c("Sample_Name", "UMAP1", "UMAP2")
+u_df <- u_layout %>% left_join(sample_df)
+u_df %>% ggplot(aes(x=UMAP1, y=UMAP2, colour=cell_line)) +
   geom_point() +
   scale_colour_brewer("Cell line", type="qual", palette=2) +
-  theme_classic()
+  theme_void() +
+  theme(panel.border = element_rect(fill=NA,color="black", size=0.5,
+                                    linetype="solid"),
+        plot.margin=margin(t = 1, r = 1, b = 1, l = 1, unit="cm"),
+        aspect.ratio=1.0) -> p_cell_line
+
+u_df %>% ggplot(aes(x=UMAP1, y=UMAP2, colour=diff_process)) +
+  geom_point() +
+  scale_colour_brewer("Diff process", type="qual", palette=3) +
+  theme_void() +
+  theme(panel.border = element_rect(fill=NA,color="black", size=0.5,
+                                    linetype="solid"),
+        plot.margin=margin(t = 1, r = 1, b = 1, l = 1, unit="cm"),
+        aspect.ratio=1.0) -> p_diff_process
+
+u_df %>% ggplot(aes(x=UMAP1, y=UMAP2, colour=day)) +
+  geom_point() +
+  scale_colour_viridis("Day", option="plasma") +
+  theme_void() +
+  theme(panel.border = element_rect(fill=NA,color="black", size=0.5,
+                                    linetype="solid"),
+        plot.margin=margin(t = 1, r = 1, b = 1, l = 1, unit="cm"),
+        aspect.ratio=1.0) -> p_day
+
+pdf(file.path(fig_dir, "epic_umaps.pdf"), 10, 8)
+ggarrange(p_cell_line, p_diff_process, p_day, labels=c("a) Cell line", "b) Diff process", "c) Day"),
+          hjust=0,
+          align="hv")
+dev.off()
+
