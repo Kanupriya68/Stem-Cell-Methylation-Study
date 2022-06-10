@@ -101,7 +101,7 @@ champ_norm <- champ.norm(
 champ.SVD(
   beta = champ_norm,
   pd = champ_load$pd,
-  resultsDir = paste0(champ_result_dir, "/"))
+  resultsDir = paste0(fig_dir, "/"))
 
 metadata_cell_line_df <- champ_load$pd %>%
   group_by(Slide, cell_line) %>%
