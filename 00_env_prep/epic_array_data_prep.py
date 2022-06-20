@@ -4,7 +4,7 @@ import shutil
 
 data_dir = pathlib.Path("../data/")
 epic_dir = pathlib.Path(data_dir, "RE_EPIC_DataSend_20220530")
-champ_dir = pathlib.Path(data_dir, "combined_idat")
+champ_dir = pathlib.Path(data_dir, "ChAMP_input")
 champ_dir.mkdir(exist_ok=True, parents=True)
 csv_file = pathlib.Path(champ_dir, "sample.csv")
 
