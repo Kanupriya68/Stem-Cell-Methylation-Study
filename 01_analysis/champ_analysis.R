@@ -142,7 +142,7 @@ metadata_diff_process_df %>% ggplot() +
   theme(aspect.ratio=1.0)-> p2
 
 # Plot distribution of samples
-pdf(file.path(fig_dir, "sample_slide_distribution.pdf"), 8, 6)
+pdf(file.path(fig_dir, "sample_slide_distribution.pdf"), 10, 4.5)
 print(ggarrange(p1, p2, labels=c("a) Cell line", "b) Diff process")))
 dev.off()
 
