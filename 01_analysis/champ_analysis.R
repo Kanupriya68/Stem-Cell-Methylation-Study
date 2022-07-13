@@ -98,7 +98,7 @@ champ_norm <- champ.norm(
 ) %>% as.data.frame()
 
 # Run Singular Value Decomposition
-champ.SVD(
+svd_res <- champ.SVD(
   beta = champ_norm,
   pd = champ_load$pd,
   resultsDir = paste0(fig_dir, "/"))
@@ -146,13 +146,52 @@ pdf(file.path(fig_dir, "sample_slide_distribution.pdf"), 10, 4.5)
 print(ggarrange(p1, p2, labels=c("a) Cell line", "b) Diff process")))
 dev.off()
 
+
+# Plot the SVD custom
+svd_df <- svd_res %>% as.data.frame() %>%
+    rownames_to_column("PC") %>%
+    mutate(PC=paste0("PC", PC)) %>%
+    rename_with(.fn=function(x) {str_replace_all(x, "_", " ") %>% tools::toTitleCase()}, .cols=everything()) %>%
+    pivot_longer(cols=-one_of("PC"), values_to = "P value")
+
+svd_df %>% ggplot() +
+  geom_tile(aes(x=PC, y=name, fill=`P value`)) +
+  theme_classic() +
+  ylab("Variable") +
+  scale_fill_viridis(trans="log10", direction = -1, option="inferno") +
+  theme(aspect.ratio=1.0)-> p1
+pdf(file.path(fig_dir, "svd_pc_p_values.pdf"), 6, 4.5)
+print(p1)
+dev.off()
+
+
+# Compute correlation matrix between all variables
+
+svd_res %>% cor() %>%
+  as.data.frame() %>%
+  rownames_to_column("y") %>%
+  rename_with(.fn=function(x) {str_replace_all(x, "_", " ") %>% tools::toTitleCase()}, .cols=everything()) %>%
+  pivot_longer(cols=-one_of("y"), values_to="Correlation", names_to = "x") %>%
+  mutate(y=str_replace_all(y, "_", " ") %>% tools::toTitleCase(),
+         cor_str =formatC(Correlation, digits =2, format = "f")) %>%
+  ggplot() +
+  geom_tile(aes(x=x, y=y, fill=Correlation)) +
+  geom_text(aes(x=x, y=y, label=cor_str)) +
+  scale_fill_viridis(option="inferno") +
+  xlab(NULL) + ylab(NULL)+
+  scale_x_discrete(NULL, guide = guide_axis(angle = 45)) +
+  theme_classic() + theme(aspect.ratio=1.0) -> p1
+pdf(file.path(fig_dir, "variable_pca_correlation.pdf"), 6, 4.5)
+print(p1)
+dev.off()
+
+#
 # Due to the high correlation between differentiation process, cell line and
 # the slide number, we DON'T want to remove batch effects as that might regress
 # out the signal we're trying to observe.
 
 champ_norm %>% saveRDS(file.path(data_dir, "champ_norm.rds"))
 champ_load$pd %>% saveRDS(file.path(data_dir, "sample_df.rds"))
-
 
 # Determine differentially methylated probes
 champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.rds")
