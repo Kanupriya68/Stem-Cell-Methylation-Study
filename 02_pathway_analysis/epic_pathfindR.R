@@ -2,8 +2,6 @@ library(tidyverse)
 library(RColorBrewer)
 library(pathfindR)
 library(DESeq2)
-library(tidyverse)
-
 data_dir <- file.path("data", "RE_EPIC_DataSend_20220530")
 champ_result_dir <- file.path(data_dir, "ChAMP_results")
 champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.Rdata")
@@ -70,3 +68,4 @@ if (!file.exists(pathfindR_epicgenes_rds)) {
 } else {
   res_plasmid <- readRDS(pathfindR_plasmid_rds)
 }
+

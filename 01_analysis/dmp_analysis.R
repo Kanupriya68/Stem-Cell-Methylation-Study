@@ -34,4 +34,3 @@ dmp_summary_df %>% filter(deg_type != "cell_line") %>%
 pdf(file.path(fig_dir, "champ_diff_process_dmp_count.pdf"), 6, 4)
 print(p)
 dev.off()
-
