@@ -22,7 +22,8 @@ pca_df <- pca_res$x %>%
   rownames_to_column(var="Sample_Name") %>%
   left_join(sample_df)
 
-var_percent <- get_eigenvalue(pca_res) %>% pull(variance.percent) %>% round(digits = 2)
+var_percent <- get_eigenvalue(pca_res) %>% pull(variance.percent) %>%
+  round(digits = 2)
 
 # Plot the PCA for the samples - generally quite low proportion of explained variance
 # Plot by diff process and cell line
