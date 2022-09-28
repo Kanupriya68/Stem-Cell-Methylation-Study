@@ -1,10 +1,10 @@
 library(tidyverse)
 library(RColorBrewer)
 library(pathfindR)
-data_dir <- file.path("data", "RE_EPIC_DataSend_20220530")
-champ_result_dir <- file.path(data_dir, "ChAMP_results")
-champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.Rdata")
-load(champ_dmp_file)
+data_dir <- file.path("data")
+champ_result_dir <- file.path(data_dir, "ChAMP_output")
+champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.rds")
+all_dmp <- readRDS(champ_dmp_file)
 pathfindr_dir <- file.path(data_dir, "pathfindR_results")
 if (!dir.exists(pathfindr_dir)) {
   dir.create(pathfindr_dir)
@@ -33,3 +33,4 @@ for (gene_set in c("Reactome", "GO-BP", "cell_markers")) {
     }
   }
 }
+
