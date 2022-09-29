@@ -46,11 +46,12 @@ for (gene_set in c("Reactome", "GO-BP", "cell_markers")) {
       combined_path_df <- combined_path_df %>%
         bind_rows(res)
     }
-
   }
 }
 
-selected_pathways <- combined_path_df %>% filter(gene_set == "cell_markers") %>% distinct(Term_Description) %>%
+selected_pathways <- combined_path_df %>%
+  filter(gene_set == "cell_markers") %>%
+  distinct(Term_Description) %>%
   ungroup() %>%
   mutate(n=row_number() %% 3)
 
