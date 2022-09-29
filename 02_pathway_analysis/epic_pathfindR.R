@@ -15,7 +15,8 @@ if (!dir.exists(pathfindr_dir)) {
 }
 # "GO-All", "KEGG"
 combined_path_df <- NULL
-for (gene_set in c("Reactome", "GO-BP", "cell_markers")) {
+all_gene_sets <- c("Reactome", "GO-BP", "cell_markers")
+for (gene_set in all_gene_sets) {
   for (c in all_dmp %>% distinct(comparison) %>% pull()) {
     pathfindr_df <- all_dmp %>%
       filter(comparison == c, !is.null(gene)) %>%
@@ -36,7 +37,7 @@ for (gene_set in c("Reactome", "GO-BP", "cell_markers")) {
           input = pathfindr_df,
           gene_sets = gene_set,
           plot_enrichment_chart = F,
-          visualize_enriched_terms = F
+          visualize_enriched_terms = F,
         )
       saveRDS(pathfindR_result, file = rds_out_file)
     }else{
@@ -65,15 +66,21 @@ plot_pathway_heatmap_multipage <-
       gene_set_df %>% distinct(Term_Description) %>% pull() %>%
       length()
     number_of_pages <- ceiling(total_pathways / number_per_page)
+    number_of_comparisons <- gene_set_df %>% distinct(comparison) %>% pull() %>% length()
     selected_pathways <- gene_set_df %>%
+      group_by(Term_Description) %>%
+      mutate(mean_fe = sum(Fold_Enrichment)/number_of_comparisons) %>%
+      ungroup() %>%
+      arrange(desc(Fold_Enrichment)) %>%
       distinct(Term_Description) %>%
-      mutate(n = (row_number() %% 3) + 1)
+      mutate(n = (row_number() %% number_of_pages) + 1)
     plot_min <- 0
     plot_max <- max(gene_set_df$Fold_Enrichment)
     plot_pathway_heatmap <- function(df, page_number) {
       return(
         df %>%
           filter(n == page_number) %>%
+          mutate(Term_Description=str_trunc(Term_Description, width=60, side="right")) %>%
           ggplot() +
           geom_tile(
             aes(x = Term_Description, y = comparison, fill = Fold_Enrichment)
@@ -96,8 +103,10 @@ plot_pathway_heatmap_multipage <-
     dev.off()
   }
 
-plot_pathway_heatmap_multipage(
-  g_set = "cell_markers",
-  output_pdf_file = file.path(fig_dir, "heatmap_pathways_cell_markers.pdf"),
-  number_per_page = 30
-)
+for(gene_set in all_gene_sets){
+  plot_pathway_heatmap_multipage(
+    g_set = gene_set,
+    output_pdf_file = file.path(fig_dir, paste0("heatmap_pathways_", gene_set, ".pdf")),
+    number_per_page = 30
+  )
+}
