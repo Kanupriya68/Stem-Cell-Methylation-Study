@@ -3,6 +3,8 @@ library(RColorBrewer)
 library(pathfindR)
 library(viridis)
 
+source(here::here("src", "globals.R"))
+
 data_dir <- file.path("data")
 champ_result_dir <- file.path(data_dir, "ChAMP_output")
 champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.rds")
@@ -52,35 +54,50 @@ for (gene_set in c("Reactome", "GO-BP", "cell_markers")) {
   }
 }
 
-selected_pathways <- combined_path_df %>%
-  filter(gene_set == "cell_markers") %>%
-  distinct(Term_Description) %>%
-  ungroup() %>%
-  mutate(n=row_number() %% 3)
 
-plot_pathway_heatmap <- function(df){
-  return(df %>%
-           ggplot() +
-    geom_tile(aes(x=Term_Description, y=comparison, fill=Fold_Enrichment)) +
-    theme_classic() + coord_flip() +
-    scale_x_discrete("Pathway") +
-    scale_y_discrete("Comparison", guide = guide_axis(angle=45)) +
-    scale_fill_viridis("Fold enrichment"))
-}
-combined_path_df %>% filter(gene_set == "cell_markers") %>%
-  right_join(selected_pathways %>% filter(n == 0)) %>%
-  plot_pathway_heatmap()-> p1
+plot_pathway_heatmap_multipage <-
+  function(g_set,
+           output_pdf_file,
+           number_per_page = 30) {
+    gene_set_df <- combined_path_df %>%
+      filter(gene_set == g_set)
+    total_pathways <-
+      gene_set_df %>% distinct(Term_Description) %>% pull() %>%
+      length()
+    number_of_pages <- ceiling(total_pathways / number_per_page)
+    selected_pathways <- gene_set_df %>%
+      distinct(Term_Description) %>%
+      mutate(n = (row_number() %% 3) + 1)
+    plot_min <- 0
+    plot_max <- max(gene_set_df$Fold_Enrichment)
+    plot_pathway_heatmap <- function(df, page_number) {
+      return(
+        df %>%
+          filter(n == page_number) %>%
+          ggplot() +
+          geom_tile(
+            aes(x = Term_Description, y = comparison, fill = Fold_Enrichment)
+          ) +
+          theme_classic() + coord_flip() +
+          scale_x_discrete("Pathway") +
+          scale_y_discrete("Comparison", guide = guide_axis(angle = 45)) +
+          scale_fill_viridis("Fold enrichment", limits=c(plot_min, plot_max), option = "magma")
+      )
+    }
+    myplots <-
+      lapply(
+        seq(number_of_pages),
+        plot_pathway_heatmap,
+        df = gene_set_df %>%
+          right_join(selected_pathways)
+      )
+    pdf(output_pdf_file, 8, 6)
+    lapply(myplots, print)
+    dev.off()
+  }
 
-combined_path_df %>% filter(gene_set == "cell_markers") %>%
-  right_join(selected_pathways %>% filter(n == 1)) %>%
-  plot_pathway_heatmap()-> p2
-
-combined_path_df %>% filter(gene_set == "cell_markers") %>%
-  right_join(selected_pathways %>% filter(n == 2)) %>%
-  plot_pathway_heatmap()-> p3
-
-pdf(file.path(fig_dir, "heatmap_pathways_cell_markers.pdf"), 8, 6)
-print(p1)
-print(p2)
-print(p3)
-dev.off()
+plot_pathway_heatmap_multipage(
+  g_set = "cell_markers",
+  output_pdf_file = file.path(fig_dir, "heatmap_pathways_cell_markers.pdf"),
+  number_per_page = 30
+)
