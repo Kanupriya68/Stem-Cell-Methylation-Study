@@ -24,7 +24,10 @@ for (gene_set in c("Reactome", "GO-BP", "cell_markers")) {
     output_dir <-
       file.path(pathfindr_dir, paste(c, gene_set, sep = "_"))
     rds_out_file <- file.path(data_dir, paste0(c, "_", gene_set, ".rds"))
-    if (!dir.exists(output_dir)) {
+    if (!file.exists(rds_out_file)) {
+      if(dir.exists(output_dir)){
+        unlink(output_dir, recursive = T)
+      }
       pathfindR_result <-
         run_pathfindR(
           output_dir = output_dir,
