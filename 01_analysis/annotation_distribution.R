@@ -27,7 +27,7 @@ pivot_cols <- c(
   "450k_Enhancer",
   "DNase_Hypersensitivity_NAME",
   "OpenChromatin_NAME",
-  "DMR",
+  "DMR"
 )
 number_of_probes <- nrow(manifest_df)
 long_manifest_df <- manifest_df %>% select(IlmnID, Name, pivot_cols) %>%

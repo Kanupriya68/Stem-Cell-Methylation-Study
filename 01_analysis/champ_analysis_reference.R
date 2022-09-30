@@ -78,7 +78,13 @@ if (!file.exists(champ_result_file)) {
                                  str_detect(Sample_ID, "htf") ~ "IVF neonate",
                                  str_detect(Sample_ID, "Neuron") ~ "33Qn1",
                                  str_detect(Sample_ID, "NPC") ~ "33Qn1",
-                                 str_detect(Sample_ID, "iPSC") ~ "33Qn1"))
+                                 str_detect(Sample_ID, "iPSC") ~ "33Qn1"),
+           diff_process = case_when(!is.na(diff_process) ~ diff_process,
+                                 str_detect(Sample_ID, "g5") ~ "IVF neonate",
+                                 str_detect(Sample_ID, "htf") ~ "IVF neonate",
+                                 str_detect(Sample_ID, "Neuron") ~ "Neuronal",
+                                 str_detect(Sample_ID, "NPC") ~ "Neuronal progenitor",
+                                 str_detect(Sample_ID, "iPSC") ~ "Pluri"))
   rm(champ_import)
   rm(champ_load)
   gc()
@@ -124,6 +130,10 @@ if (!file.exists(file.path(fig_dir, "QC_cell_line", "raw_densityPlot.pdf"))) {
     Feature.sel = "SVD"
   )
 }
+
+champ_norm %>% saveRDS(file.path(data_dir, "champ_norm_reference.rds"))
+champ_filtered$pd %>% saveRDS(file.path(data_dir, "sample_df_reference.rds"))
+
 # QC.GUI(beta=champ_load$beta, pheno=champ_load$pd, arraytype="EPIC")
 #
 # # Run Singular Value Decomposition
