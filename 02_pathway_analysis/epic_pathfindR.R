@@ -110,3 +110,37 @@ for(gene_set in all_gene_sets){
     number_per_page = 30
   )
 }
+
+genes_pathfinder <- pathfindR_result_file %>%
+  pivot_longer(cols = c(Up_regulated, Down_regulated), names_to = "regulation", values_to = "genes") %>%
+  mutate(genes = str_split(genes, ", ")) %>%
+  unnest(cols = genes) %>%
+  filter(genes != "", !is.na(genes), !is.null(genes)) %>%
+  group_by(ID) %>%
+  mutate(matched_size = n()) %>%
+  ungroup()
+write.csv(genes_pathfinder, file=file.path(data_dir, "pathfinder_genes.csv"))
+
+#TODO : Takes DEseq input
+if (!file.exists(pathfindR_epicgenes_rds)) {
+  genes_pathfinder <- run_pathfindR(significant_degs_df %>%
+                                 filter(comparison != "virus") %>%
+                                 select(hgnc_symbol, log2FoldChange, padj) %>%
+                                 filter(!is.na(padj), !is.na(log2FoldChange)) %>%
+                                 dplyr::rename(
+                                   Gene.symbol = hgnc_symbol,
+                                   logFC = log2FoldChange,
+                                   adj.P.val = padj
+                                 ) %>% data.frame(),
+                               gene_sets = "Reactome",
+                               output_dir = pathfindR_output_plasmid,
+                               plot_enrichment_chart = FALSE,
+                               visualize_enriched_terms = FALSE,
+                               n_processes = 2,
+                               min_gset_size = 10,
+  )
+  saveRDS(object = res_plasmid, file = pathfindR_plasmid_rds)
+} else {
+  res_plasmid <- readRDS(pathfindR_plasmid_rds)
+}
+

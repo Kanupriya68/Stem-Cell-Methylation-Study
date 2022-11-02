@@ -3,8 +3,10 @@ library(viridis)
 library(ChAMP)
 library(readxl)
 library(ggpubr)
+library(ggplot2)
 library(factoextra)
 library(umap)
+library(doParallel)
 
 
 source(here::here("src", "globals.R"))
@@ -42,7 +44,8 @@ reference_df <- read_excel(file.path(data_dir, "samples_for_DNA_methylation_21MA
 champ_load$pd <- champ_load$pd %>%
   mutate(sample_reference = str_extract(Sample_Name, regex("SCED[0-9]+"))) %>%
   left_join(reference_df %>% select(sample_reference, run, day, cell_line, diff_process))
-# # Modify the sample groups
+
+# Modify the sample groups
 # champ_load$pd <- champ_load$pd %>%
 #   mutate(
 #     Cell_ID = ifelse(
@@ -92,7 +95,7 @@ if (!file.exists(file.path(fig_dir, "QC_cell_line", "raw_densityPlot.pdf"))) {
 
 champ_norm <- champ.norm(
   beta = champ_load$beta,
-  cores = 4,
+  cores = 1,
   resultsDir = champ_result_dir,
   arraytype = "EPIC"
 ) %>% as.data.frame()
@@ -193,7 +196,7 @@ dev.off()
 champ_norm %>% saveRDS(file.path(data_dir, "champ_norm.rds"))
 champ_load$pd %>% saveRDS(file.path(data_dir, "sample_df.rds"))
 
-# Determine differentially methylated probes
+# Determine differentially methylated probes for diff processes
 champ_dmp_file <- file.path(champ_result_dir, "champ_dmp.rds")
 if (!file.exists(champ_dmp_file)) {
   all_dmp <- NULL
@@ -231,13 +234,50 @@ if (!file.exists(champ_dmp_file)) {
   all_dmp <- readRDS(champ_dmp_file)
 }
 
-DMP.GUI(DMP = champ_dmp[[2]],
-        beta = champ_norm,
-        pheno = champ_load$pd$cell_line)
+# Determine differentially methylated probes for cell lines
+champ_dmp_file1 <- file.path(champ_result_dir, "champ_dmp_cell.line.rds")
 
-champ_dmr <- champ.DMR(beta = champ_norm,
-                       pheno = champ_load$pd$Sample_Group,
-                       method = "Bumphunter")
+if (!file.exists(champ_dmp_file1)) {
+  all_dmp_cell_line <- NULL
+  for(deg_type in c("cell_line", "diff_process")){
+    if(deg_type == "cell_line"){
+      selected_sampless <-
+        champ_load$pd %>% filter((cell_line == "CL01" |
+                                    cell_line == "L01" |
+                                    cell_line == "RCiB10"|
+                                    cell_line == "QH01")
+        ) %>% pull(Sample_Name)
+    }else{
+      selected_sampless <- colnames(champ_norm)
+    }
+    champ_dmp_cell_line <- champ.DMP(
+      beta = champ_norm[selected_sampless],
+      pheno = (
+        champ_load$pd %>% filter(Sample_Name %in% selected_sampless)
+      )[[deg_type]],
+      arraytype = "EPIC"
+    )
+    for (n in names(champ_dmp_cell_line)) {
+      tmp1 <- champ_dmp_cell_line[[n]] %>%
+        mutate(comparison = n, deg_type=deg_type)
+      if (is.null(all_dmp_cell_line)) {
+        all_dmp_cell_line <- tmp1
+      } else{
+        all_dmp_cell_line <- all_dmp_cell_line %>% bind_rows(tmp1)
+      }
+    }
+  }
+  saveRDS(all_dmp_cell_line, file=champ_dmp_file1)
+}else{
+  all_dmp_cell_line <- readRDS(champ_dmp_file1)
+}
+# DMP.GUI(DMP = champ_dmp[[2]],
+#         beta = champ_norm,
+#         pheno = champ_load$pd$cell_line)
+
+# champ_dmr <- champ.DMR(beta = champ_norm,
+#                        pheno = champ_load$pd$cell_line,
+#                        method = "Bumphunter")
 
 gsea_gmr_output <- NULL
 for(comparison in names(champ_dmp)){
@@ -250,7 +290,7 @@ for(comparison in names(champ_dmp)){
     method = "fisher",
     pheno = champ_load$pd$Sample_Group
   )
-  tmp_gsea_gmr_output <- champ_gsea[["DMR"]] %>% data.frame() %>%
+  tmp_gsea_gmr_output <- champ_gsea[["DMP"]] %>% data.frame() %>%
     mutate(comparison=comparison)
   if(!is.null(gsea_gmr_output)){
     gsea_gmr_output <- gsea_gmr_output %>%
