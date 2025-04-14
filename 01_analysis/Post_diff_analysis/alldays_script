@@ -25,7 +25,7 @@ alldiff_samples <- champ_load_full$pd %>%
 alldiff_load <- subset(champ_load_full$beta, select=alldiff_samples$Sample_Name)
 
 #Re do normalization step
-alldiff_Norm <- champ.norm(beta=alldiff_load,arraytype="450K",cores=5)
+alldiff_Norm <- champ.norm(beta=alldiff_load,arraytype="EPIC",cores=5)
 
 #Calculate DMPs: differentiation as phenotype 
 alldiff_myDMP <- champ.DMP(beta = alldiff_Norm,
@@ -82,28 +82,40 @@ combined_df_diff <- bind_rows(Ecto_Endo_dmp,
                          Ecto_Meso_dmp,
                          Endo_Meso_dmp,
                          Endo_Pluri_dmp,
-                         Meso_Pluri_dmp)
+                         Meso_Pluri_dmp)%>%
+  distinct(Probes, .keep_all = TRUE)
 
 
 #Subset beta matrix with significant probes
-alldiff_Norm <- as.data.frame(alldiff_Norm)
+beta_subset <- alldiff_Norm[rownames(alldiff_Norm) %in% combined_df_diff$Probes, ]
 
-beta_subset_diff <- alldiff_Norm %>% 
-  filter(rownames(alldiff_Norm) %in% 
-           combined_df_diff$Probes)
+# Convert to tibble and add 'Probes' column
+beta_mat_probe <- tibble::rownames_to_column(as.data.frame(beta_subset), var = 'Probes')
 
-beta_mat_probe <- beta_subset_diff%>%
-  tibble::rownames_to_column(var = 'Probes')
+# Merge beta values with differential methylation data (combined_df)
+merged_df <- left_join(beta_mat_probe, combined_df_diff, by = "Probes")
 
-merged_df <- beta_mat_probe %>%
-  left_join(combined_df_diff, by = "Probes")
+# Reshaping the Beta Value columns (columns 2:13 for samples)
+beta_df_long <- merged_df %>%
+  pivot_longer(
+    cols = 2:129, 
+    names_to = "Sample",  # Create a new column for sample names
+    values_to = "Beta_Value"  # New column for beta values
+  )
 
+# Perform left join to map Sample column to cell_line
+beta_df_long_mapped <- beta_df_long %>%
+  left_join(alldiff_samples %>%
+              dplyr::select(Sample_Name, diff_process), 
+            by = c("Sample" = "Sample_Name"))
+
+# View the result
+head(beta_df_long_mapped)
 
 test_df <- merged_df %>% 
   select(-logFC,-adj.P.Val,-Ecto,-Endo,-Meso,-Pluri,-Probes)%>%
   group_by(gene) %>%
   summarise(across(where(is.numeric), mean, na.rm = TRUE), .groups = "drop")
-
 
 df_summarised <- test_df %>%
   column_to_rownames(var = "gene")
@@ -142,46 +154,129 @@ standard_theme <-  theme(
   strip.text = element_text(face = "bold")
 )
 
-pre_count_df <- merged_df %>% 
-  #select(-logFC,-adj.P.Val,-Ecto,-Endo,-Meso,-Pluri,-Probes)%>%
-  group_by(gene, feature) %>%
-  summarise(across(where(is.numeric), mean, na.rm = TRUE), .groups = "drop")
-
-count_df <- pre_count_df %>%
-  pivot_longer(
-    cols = c(3:130), # Specify the columns to pivot
-    names_to = "sample_id",            # New column for the names
-    values_to = "beta_value"               # New column for the values
-  ) %>%
-  filter(!is.na(beta_value)) %>%
+pre_count_df <- beta_df_long_mapped %>% 
+  select(-logFC,-adj.P.Val,-Ecto,-Endo,-Meso,-Pluri)%>%
   mutate(category = case_when(
-    beta_value > 0.7 ~ "Hyper-methylated",
-    beta_value < 0.3 ~ "Hypo-methylated",
-    is.na(logFC) ~ "Unknown"  # Handle NAs explicitly (if any)
-  ))%>%
-  group_by(feature, sample_id, category) %>%
-  summarise(count = n(), .groups = "drop")%>%
-  mutate(percentage = count / sum(count) * 100)
+    Beta_Value > 0.7 ~ "Hypermethylation",
+    Beta_Value < 0.2 ~ "Hypomethylation",
+    TRUE ~ "Intermediate"
+  ))
+
+
+probe_counts <- pre_count_df %>%
+  group_by(diff_process, feature,category) %>%
+  summarise(unique_probes = n_distinct(Probes), .groups = "drop")
+
+gene_counts <- pre_count_df %>%
+  group_by(gene, Probes, diff_process, feature,category) %>%
+  summarise(mean_beta = mean(Beta_Value), .groups = "drop") %>%
+  group_by(diff_process, feature,category) %>%
+  summarise(unique_genes = n_distinct(gene), .groups = "drop")
+
+summary_df <- left_join(probe_counts, gene_counts,
+                        by = c("diff_process", "feature", "category"))
+
+
+library(ggplot2)
+library(viridis)
+
+# Stacked bar plot - gene count
+ggplot(gene_counts, aes(x = feature, y = unique_genes, fill = category)) +
+  geom_bar(stat = "identity", position = "stack") +
+  facet_wrap(~diff_process, scales = "free_x") +
+  scale_fill_viridis_d(option = "D", end = 0.9) +
+  theme_minimal(base_size = 12) +
+  labs(
+    title = "Gene Count by Feature and Methylation Category",
+    x = "Feature",
+    y = "Unique Genes",
+    fill = "Methylation Category"
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    strip.background = element_rect(fill = "lightgrey", color = NA)
+  )
+
+#Probe count
+ggplot(probe_counts, aes(x = feature, y = unique_probes, fill = category)) +
+  geom_bar(stat = "identity", position = "stack") +
+  facet_wrap(~diff_process, scales = "free_x") +
+  scale_fill_viridis_d(option = "D", end = 0.9) +
+  theme_minimal(base_size = 12) +
+  labs(
+    title = "Probe Count by Feature and Methylation Category",
+    x = "Feature",
+    y = "Unique Probes",
+    fill = "Methylation Category"
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    strip.background = element_rect(fill = "lightgrey", color = NA)
+  )
 
 #clust_anno_df <- clust_anno_df %>%
 #  rownames_to_column(var = "sample_id")
 
-merged_count_df <- count_df%>%
-  left_join(clust_anno_df, by = "sample_id")%>%
-  na.omit()
-  
-# Plotting the stacked bar plot
-ggplot(merged_count_df, aes(x = feature, y = percentage, fill = category)) +
-  geom_bar(stat = "identity") +
-  facet_wrap(~Differenciation, scales = "fixed") +  # Keep y-axis same for all facets
-  labs(title = "Percentage of Diffrentially methylated genes in each differenciation process",
-       x = "Feature",
-       y = "Percentage of Genes",
-       fill = "Methylation Category") +
-  scale_fill_viridis(discrete = TRUE, option = "D")+
-  theme_classic() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        legend.position = "bottom")
+# merged_count_df <- count_df%>%
+#   left_join(clust_anno_df, by = "sample_id")%>%
+#   na.omit()
+# 
+# # Plotting the stacked bar plot
+# ggplot(merged_count_df, aes(x = feature, y = percentage, fill = category)) +
+#   geom_bar(stat = "identity") +
+#   facet_wrap(~`Cell line`, scales = "fixed") +  # Keep y-axis same for all facets
+#   labs(title = "Percentage of genes in cell lines associated with DMPs",
+#        x = "Feature",
+#        y = "Percentage of Genes",
+#        fill = "Methylation Category") +
+#   scale_fill_viridis(discrete = TRUE, option = "D")+
+#   theme_classic() +
+#   theme(axis.text.x = element_text(angle = 45, hjust = 1),
+#         legend.position = "bottom")
+
+
+# pre_count_df <- merged_df %>% 
+#   #select(-logFC,-adj.P.Val,-Ecto,-Endo,-Meso,-Pluri,-Probes)%>%
+#   group_by(gene, feature) %>%
+#   summarise(across(where(is.numeric), mean, na.rm = TRUE), .groups = "drop")
+# 
+# count_df <- pre_count_df %>%
+#   pivot_longer(
+#     cols = c(3:130), # Specify the columns to pivot
+#     names_to = "sample_id",            # New column for the names
+#     values_to = "beta_value"               # New column for the values
+#   ) %>%
+#   filter(!is.na(beta_value)) %>%
+#   mutate(category = case_when(
+#     beta_value > 0.7 ~ "Hyper-methylated",
+#     beta_value < 0.3 ~ "Hypo-methylated",
+#     is.na(logFC) ~ "Unknown"  # Handle NAs explicitly (if any)
+#   ))%>%
+#   group_by(feature, sample_id, category) %>%
+#   summarise(count = n(), .groups = "drop")%>%
+#   mutate(percentage = count / sum(count) * 100)
+
+#clust_anno_df <- clust_anno_df %>%
+#  rownames_to_column(var = "sample_id")
+
+# merged_count_df <- count_df%>%
+#   left_join(clust_anno_df, by = "sample_id")%>%
+#   na.omit()
+#   
+# # Plotting the stacked bar plot
+# ggplot(merged_count_df, aes(x = feature, y = percentage, fill = category)) +
+#   geom_bar(stat = "identity") +
+#   facet_wrap(~Differenciation, scales = "fixed") +  # Keep y-axis same for all facets
+#   labs(title = "Percentage of Diffrentially methylated genes in each differenciation process",
+#        x = "Feature",
+#        y = "Percentage of Genes",
+#        fill = "Methylation Category") +
+#   scale_fill_viridis(discrete = TRUE, option = "D")+
+#   theme_classic() +
+#   theme(axis.text.x = element_text(angle = 45, hjust = 1),
+#         legend.position = "bottom")
 
 
 
