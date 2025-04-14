@@ -16,22 +16,22 @@ champ_load_full <- readRDS(champ_path)
 #Research question1 : 1.	Which individual loci and regions are differentially 
 #methylated across cell lines in ground-state pluripotency (i.e., pre-differentiation)?
 
-#Selecting day0 data from champ load
 day0_samples <- champ_load_full$pd %>%
   dplyr::select(Sample_Name, day,cell_line,diff_process,run) %>%
   filter(day == '0')
 
-#Subsetting beta matrix from champ outcome. Selecting day0 samples (12 samples)
+#day0_load is pluri 12 samples and beta values in it
 day0_load <- subset(champ_load$beta, select=day0_samples$Sample_Name)
 
-#Normalize day0 beta matrix 
-day0_Norm <- champ.norm(beta=day0_load,arraytype="450K",cores=5)
+#Normalize the data
+day0_Norm <- champ.norm(beta=day0_load,arraytype="EPIC",cores=5)
 
-#Perform Differential Methylation Probe analysis on normalized day0 data
+
 day0_myDMP <- champ.DMP(beta = day0_Norm,
                         pheno=day0_samples$cell_line)
 
-#Extract cell line wise comparison dataframes
+
+
 cl01_lo1_dmp <- day0_myDMP[[1]] %>% 
   rownames_to_column(var = 'Probes')%>%
   dplyr::select(logFC,gene,feature,adj.P.Val,Probes)%>%
@@ -86,54 +86,64 @@ rcib10_qh01_dmp <- day0_myDMP[[6]] %>%
   )%>%
   filter(adj.P.Val < 0.01)
 
-#Combine all above dataframes and get significant probes with methylation difference between comparison groups
+#Get significant probes with 10% methylation difference between comparison groups
 combined_df <- bind_rows(cl01_lo1_dmp,
                  cl01_qh01_dmp,
                  cl01_rcib10_dmp,
                  l01_qh01_dmp,
                  l01_rcib10_dmp,
-                 rcib10_qh01_dmp)
+                 rcib10_qh01_dmp)%>%
+  distinct(Probes, .keep_all = TRUE)
 
 
-#Now, subset beta matrix again based on adjusted P.Value (Probes in combined_df are already filtered based on adj.P.value < 0.01)
-day0_Norm <- as.data.frame(day0_Norm)
+#Subset beta matrix with significant probes
+beta_subset <- day0_Norm[rownames(day0_Norm) %in% combined_df$Probes, ]
 
-beta_subset <- day0_Norm %>% 
-  filter(rownames(day0_Norm) %in% 
-           combined_df$Probes)
-    
-#Create column Probes from rownames to use later for merging
-beta_mat_probe <- beta_subset%>%
-  tibble::rownames_to_column(var = 'Probes')
+# Convert to tibble and add 'Probes' column
+beta_mat_probe <- tibble::rownames_to_column(as.data.frame(beta_subset), var = 'Probes')
 
-#left Join based on Probe column to ensure that no data duplication occurs 
-merged_df <- beta_mat_probe %>%
-  left_join(combined_df, by = "Probes")
+# Merge beta values with differential methylation data (combined_df)
+merged_df <- left_join(beta_mat_probe, combined_df, by = "Probes")
 
-#We have methylation as well as expression data in merged_df now
-#Lets summarise at the gene level
-# Reshaping final_df to long format
-merged_df_long <- merged_df %>%
+# Reshaping the Beta Value columns (columns 2:13 for samples)
+beta_df_long <- merged_df %>%
   pivot_longer(
     cols = 2:13,  # Assuming sample names are in columns 2 to 13 (update if needed)
     names_to = "Sample",  # Create a new column for sample names
-    values_to = "Beta_Value"  # Create a new column for beta values
+    values_to = "Beta_Value"  # New column for beta values
   )
 
-final_df_long <- merged_df_long %>%
-  pivot_longer(cols = c(CL01, L01, QH01, RCiB10),   # Pivot only cell line columns
-               names_to = "cell_line",              # Create a new column for cell line names
-               values_to = "cell_line_logFC")                 # New column for corresponding values
+# Perform left join to map Sample column to cell_line
+beta_df_long_mapped <- beta_df_long %>%
+  left_join(day0_samples %>%
+              dplyr::select(Sample_Name, cell_line), 
+            by = c("Sample" = "Sample_Name"))
 
-# View the transformed data
-head(final_df_long)
+# View the result
+head(beta_df_long_mapped)
 
-# Step 1: Filter for TSS1500 and TSS200 in the feature column (selecting genes which are labelled as transcription start site genes in champ output)
-TSS_df <- final_df_long %>%
+
+# Reshaping the logFC values (cell line columns: CL01, L01, QH01, RCiB10)
+# logFC_df_long <- merged_df %>%
+#   pivot_longer(
+#     cols = c(CL01, L01, QH01, RCiB10),  # Cell line columns
+#     names_to = "cell_line",  # Create a new column for cell line names
+#     values_to = "cell_line_logFC"  # New column for corresponding logFC values
+#   )
+# 
+# # Merging the reshaped beta and logFC data
+# final_df_long <- left_join(beta_df_long, logFC_df_long, by = "Probes")
+# 
+# # View the transformed data
+# head(final_df_long)
+
+
+# Step 1: Filter for TSS1500 and TSS200 in the feature column
+TSS_df <- beta_df_long_mapped %>%
   filter(feature %in% c("TSS1500", "TSS200"))
 
 #Step 2 : Find common genes between cell lines
-common_genes <- final_df_long %>%
+common_genes <- beta_df_long_mapped %>%
   group_by(gene) %>%
   filter(n_distinct(cell_line) == 4) %>%  # Keep genes present in all 4 cell lines
   ungroup()
@@ -143,25 +153,27 @@ common_genes <- final_df_long %>%
 final_summary <- common_genes %>%
   group_by(gene) %>%
   summarise(
-    mean_logFC = mean(cell_line_logFC, na.rm = TRUE),
+    #mean_logFC = mean(cell_line_logFC, na.rm = TRUE),
     mean_Beta_Value = mean(Beta_Value, na.rm = TRUE)  
   )%>%
   mutate(methylation_status = case_when(
-    mean_logFC > 0 ~ "Hyper-methylated",
-    mean_logFC < 0 ~ "Hypo-methylated",
+    mean_Beta_Value < 0.3 ~ "Hyper-methylated",
+    mean_Beta_Value > 0.7 ~ "Hypo-methylated",
     TRUE ~ "No Change"
   ))
 
 # This list is based on differential changes in methylation level
 TSS_down <- final_summary %>%
   filter(methylation_status == "Hyper-methylated")%>%
-  arrange(mean_logFC)
+  arrange(mean_Beta_Value)
 
 head(TSS_down)
 
 TSS_up <- final_summary %>%
   filter(methylation_status == "Hypo-methylated")%>%
-  arrange(desc(mean_logFC))
+  arrange(desc(mean_Beta_Value))
+
+head(TSS_up)
 
 library(writexl) 
 # Write the data frame to an Excel file
@@ -169,14 +181,16 @@ write_xlsx(TSS_down, "Downregulated_TSS_Genes_logFC.xlsx")
 write_xlsx(TSS_up, "Upregulated_TSS_Genes_logFC.xlsx")
 
 
-#testing to see mean fold change of each significant gene
+
 test_df <- merged_df %>% 
   select(-logFC,-adj.P.Val,-CL01,-L01,-RCiB10,-QH01,-Probes)%>%
   group_by(gene) %>%
-  summarise(across(where(is.numeric), mean, na.rm = TRUE), .groups = "drop")%>%
+  summarise(across(where(is.numeric), mean, na.rm = TRUE), .groups = "drop")
+
+
+df_summarised <- test_df %>%
   column_to_rownames(var = "gene")
 
-#Plot heatmap of genes for each cell line
 library(pheatmap)
 library(viridis)
 library(dplyr)
@@ -200,9 +214,9 @@ pheatmap(
   heatmap_matrix,
   show_rownames = FALSE,
   show_colnames = FALSE,
-  annotation_col = annotation,  # Column annotation
+  annotation_col = annotation_df,  # Column annotation
   #annotation_row = row_anno_df,  # Row annotation with feature labels
-  #scale = "row",
+  scale = "row",
   clustering_method = "ward.D2",
   color = viridis(n = 256, alpha = 1, 
                   begin = 0, end = 1, option = "viridis"))
@@ -219,59 +233,86 @@ standard_theme <-  theme(
   strip.text = element_text(face = "bold")
 )
 
-#merged_df has 21 columns : 1st column is Probes, 2nd to 13th column is samples with beta values in rows, 14th column is logFC, 15th is gene, 16th is feature, 17th is adj.P.Val and from 18th to 21st we have differenciation columns
-
-#calculating mean beta values for each gene feature combination 
-
-pre_count_df <- merged_df %>% 
-select(-logFC,-adj.P.Val,-Ecto,-Endo,-Meso,-Pluri,-Probes)%>%
-group_by(gene, feature) %>%
-summarise(across(where(is.numeric), mean, na.rm = TRUE), .groups = "drop")
-
-#step1: Create one column for mean beta value and another column (sample_id is cell line) for cell lines (pivoting from horizontal to vertical), third column is feature
-
-#step2: create new column called 'category' to define hyper-methylated vs hypo-methylated
-
-#step3: Categorizing in-between beta values as NAs (values ranging from 0.2 to 0.6) and removing them
-
-#step4: Counting gene numbers by feature, cell line and category which is defined as gene count
-    
-count_df <- pre_count_df %>%
-  pivot_longer(
-    cols = c(3:20), # Specify the columns to pivot
-    names_to = "sample_id",            # New column for the names
-    values_to = "beta_value"               # New column for the values
-  ) %>%
-  filter(!is.na(beta_value)) %>%
+pre_count_df <- beta_df_long_mapped %>% 
+  select(-logFC,-adj.P.Val,-CL01,-L01,-RCiB10,-QH01)%>%
   mutate(category = case_when(
-    beta_value > 0.7 ~ "Hyper-methylated",
-    beta_value < 0.3 ~ "Hypo-methylated",
-    is.na(beta_value) ~ "Unknown"  # Handle NAs explicitly (if any)
-  ))%>%
-  group_by(feature, sample_id, category) %>%
-  summarise(count = n(), .groups = "drop")%>%
-  mutate(percentage = count / sum(count) * 100)
+    Beta_Value > 0.7 ~ "Hypermethylation",
+    Beta_Value < 0.2 ~ "Hypomethylation",
+    TRUE ~ "Intermediate"
+  ))
+
+  
+  probe_counts <- pre_count_df %>%
+    group_by(cell_line, feature,category) %>%
+    summarise(unique_probes = n_distinct(Probes), .groups = "drop")
+  
+  gene_counts <- pre_count_df %>%
+    group_by(gene, Probes, cell_line, feature,category) %>%
+    summarise(mean_beta = mean(Beta_Value), .groups = "drop") %>%
+    group_by(cell_line, feature,category) %>%
+    summarise(unique_genes = n_distinct(gene), .groups = "drop")
+  
+  summary_df <- left_join(probe_counts, gene_counts,
+                          by = c("cell_line", "feature", "category"))
+  
+  library(ggplot2)
+  library(viridis)
+  
+  # Stacked bar plot - gene count
+  ggplot(summary_df, aes(x = feature, y = unique_genes, fill = category)) +
+    geom_bar(stat = "identity", position = "stack") +
+    facet_wrap(~cell_line, scales = "free_x") +
+    scale_fill_viridis_d(option = "D", end = 0.9) +
+    theme_minimal(base_size = 12) +
+    labs(
+      title = "Gene Count by Feature and Methylation Category",
+      x = "Feature",
+      y = "Unique Genes",
+      fill = "Methylation Category"
+    ) +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      panel.spacing = unit(1, "lines"),
+      strip.background = element_rect(fill = "lightgrey", color = NA)
+    )
+  
+  #Probe count
+  ggplot(summary_df, aes(x = feature, y = unique_probes, fill = category)) +
+    geom_bar(stat = "identity", position = "stack") +
+    facet_wrap(~cell_line, scales = "free_x") +
+    scale_fill_viridis_d(option = "D", end = 0.9) +
+    theme_minimal(base_size = 12) +
+    labs(
+      title = "Probe Count by Feature and Methylation Category",
+      x = "Feature",
+      y = "Unique Probes",
+      fill = "Methylation Category"
+    ) +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      panel.spacing = unit(1, "lines"),
+      strip.background = element_rect(fill = "lightgrey", color = NA)
+    )
 
 #clust_anno_df <- clust_anno_df %>%
 #  rownames_to_column(var = "sample_id")
 
-#To be reviewed by reviewer
-merged_count_df <- count_df%>%
-  left_join(clust_anno_df, by = "sample_id")%>%
-  na.omit()
-
-# Plotting the stacked bar plot
-ggplot(merged_count_df, aes(x = feature, y = percentage, fill = category)) +
-  geom_bar(stat = "identity") +
-  facet_wrap(~`Cell line`, scales = "fixed") +  # Keep y-axis same for all facets
-  labs(title = "Percentage of genes in cell lines associated with DMPs",
-       x = "Feature",
-       y = "Percentage of Genes",
-       fill = "Methylation Category") +
-  scale_fill_viridis(discrete = TRUE, option = "D")+
-  theme_classic() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        legend.position = "bottom")
+# merged_count_df <- count_df%>%
+#   left_join(clust_anno_df, by = "sample_id")%>%
+#   na.omit()
+# 
+# # Plotting the stacked bar plot
+# ggplot(merged_count_df, aes(x = feature, y = percentage, fill = category)) +
+#   geom_bar(stat = "identity") +
+#   facet_wrap(~`Cell line`, scales = "fixed") +  # Keep y-axis same for all facets
+#   labs(title = "Percentage of genes in cell lines associated with DMPs",
+#        x = "Feature",
+#        y = "Percentage of Genes",
+#        fill = "Methylation Category") +
+#   scale_fill_viridis(discrete = TRUE, option = "D")+
+#   theme_classic() +
+#   theme(axis.text.x = element_text(angle = 45, hjust = 1),
+#         legend.position = "bottom")
 
 
 library("ggvenn")
