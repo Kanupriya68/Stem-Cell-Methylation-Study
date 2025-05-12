@@ -1,0 +1,201 @@
+---
+title: "methylation_d0_results"
+author: "Chris O'Grady"
+lightbox: auto
+format: 
+  html:
+    page-layout: article
+    self-contained: true
+    code-line-numbers: true
+    code-block-bg: true
+    code-block-border-left: "#30BBF0"
+    code-copy: true
+    code-fold: true
+    code-link: true
+    theme:
+      light: united
+      dark: darkly
+    code-tools:
+      source: true
+      toggle: false
+      caption: none
+    fig-align: center
+    fig-width: 9
+    fig-dpi: 200
+    fig-format: png
+    fig-responsive: true
+    number-sections: true
+    number-depth: 3
+    toc: true
+    toc-depth: 3
+    html-math-method: katex
+    text-align: justify
+    grid:
+      sidebar-width: 250px
+      margin-width: 250px
+      gutter-width: 0px
+      body-width: 1000px
+execute:
+  echo: false
+  message: false
+  warning: false
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+
+```{r, warning=FALSE, message=FALSE, cache=TRUE}
+library(tidyverse)
+library(ChAMP)
+library(pheatmap)
+library(viridis)
+library(dendextend)
+
+```
+
+
+```{r, warning=FALSE, message=FALSE, cache=TRUE}
+#| label: Data setup
+#| include: false
+#| cache: false
+
+# Setup paths
+data_path <- file.path(getwd(), "..", "data")
+
+# Load raw data
+champ_load_full <- readRDS(file.path(data_path, "ChAMP_output", "champ_load_full.rds"))
+
+```
+
+
+```{r, warning=FALSE, message=FALSE, cache=TRUE}
+# Obtain tidy dataframes
+metadata_df <- champ_load_full$pd %>% as_tibble() %>% dplyr::rename("row" = X) %>% 
+  mutate(sample_name = paste0(cell_line, "_", tolower(diff_process), "_d", day))
+
+beta_df <- champ_load_full$beta %>% as.data.frame() %>% rownames_to_column("barcode") %>% as_tibble()
+
+
+
+```
+
+
+```{r, warning=FALSE, message=FALSE, cache=TRUE}
+  
+d0_sample_vector <- metadata_df %>% filter(day == 0) %>% pull(sample_reference)
+
+d0_metadata <- metadata_df %>%
+  filter(day == '0') %>% 
+  mutate(diff_process = "Pluripotent")
+
+d0_beta <- beta_df[,c("barcode", d0_sample_vector)]
+
+
+# Run the ChAMP normalisation
+if(!file.exists(file.path(data_path, "ChAMP_output", "d0_norm.rds"))){
+  
+  d0_norm <- champ.norm(beta=d0_beta %>% column_to_rownames("barcode"),
+                      arraytype="EPIC",
+                      cores=5)
+  
+  saveRDS(d0_norm, file.path(data_path, "ChAMP_output", "d0_norm.rds"))
+  
+}else{
+  d0_norm <- readRDS(file.path(data_path, "ChAMP_output", "d0_norm.rds"))
+}
+
+
+# Run the ChAMP DMP analysis
+if(!file.exists(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))){
+  d0_DMP <- champ.DMP(beta = d0_norm,
+                      pheno= d0_metadata$cell_line)
+
+  saveRDS(d0_DMP, file.path(data_path, "ChAMP_output", "d0_DMP.rds"))
+  
+}else{
+  d0_DMP <- readRDS(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))
+}
+
+
+
+```
+
+
+
+## High-resolution clusters
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-sig_probe_heatmap
+#| fig-cap: "Heatmap of all significant probes identified from pairwise analysis. Values are scaled beta scores"
+#| include: true
+#| cache: true
+
+# Bind ChAMP outputs for significant probes. Do not use, just to pull probe ID's
+all_dmps <- bind_rows(lapply(d0_DMP, function(x) {
+  x %>% rownames_to_column("Probes") %>% filter(adj.P.Val < 0.01)
+})) %>% distinct(Probes, .keep_all = TRUE) %>% 
+  filter(gene!= "")
+
+
+genes_beta <- d0_norm %>%
+  as.data.frame() %>%
+  rownames_to_column("Probes") %>%
+  semi_join(all_dmps, by = "Probes") %>%
+  left_join(all_dmps %>% select(Probes, gene), by = "Probes") %>%
+  select(-Probes) %>%
+  group_by(gene) %>%
+  summarise(across(everything(), mean, na.rm = TRUE), .groups = "drop") %>%
+  column_to_rownames("gene")
+
+
+annotation <- data.frame(`Cell line` = factor(d0_metadata$cell_line))
+rownames(annotation) <- d0_metadata$Sample_Name
+
+d0_heatmap <- 
+  pheatmap(as.matrix(genes_beta),
+           show_rownames = FALSE,
+           show_colnames = FALSE,
+           annotation_col = annotation,
+           scale = "row",
+           clustering_method = "ward.D2",
+           color = viridis(256))
+
+```
+
+
+```{r}
+d0_heatmap_clusters <- cutree(d0_heatmap$tree_row, k = 7)
+
+# Get the dendrogram from your pheatmap
+dend <- d0_heatmap$tree_row
+dend <- as.dendrogram(d0_heatmap$tree_row)
+
+# Color branches by k clusters
+k <- 7
+dend_colored <- color_branches(dend, k = k)
+
+# Choose colors (optional - for full control and legend matching)
+cluster_colors <- RColorBrewer::brewer.pal(k, "Set1")  # or viridis::viridis(k)
+
+# Force branch colors to match your palette
+dend_colored <- color_branches(dend, k = k, col = cluster_colors)
+
+# Plot dendrogram
+plot(dend_colored, 
+     main = "Dendrogram with k=5 Clusters",
+     labels = FALSE)
+
+# Add legend
+legend("topright",
+       legend = paste("Cluster", 1:k),
+       fill = cluster_colors,
+       border = "black",
+       bty = "n")
+
+
+gene_cluster_tibble <- tibble(
+  gene = names(d0_heatmap_clusters),
+  cluster = as.factor(d0_heatmap_clusters)
+)
+
+```
