@@ -51,6 +51,10 @@ library(ChAMP)
 library(pheatmap)
 library(viridis)
 library(dendextend)
+library(CGTCseq)
+library(minfi)
+library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+library(tidyverse)
 
 ```
 
@@ -67,8 +71,7 @@ data_path <- file.path(getwd(), "..", "data")
 champ_load_full <- readRDS(file.path(data_path, "ChAMP_output", "champ_load_full.rds"))
 
 ```
-
-
+# Data wrangling and initialization
 ```{r, warning=FALSE, message=FALSE, cache=TRUE}
 # Obtain tidy dataframes
 metadata_df <- champ_load_full$pd %>% as_tibble() %>% dplyr::rename("row" = X) %>% 
@@ -82,7 +85,6 @@ beta_df <- champ_load_full$beta %>% as.data.frame() %>% rownames_to_column("barc
 
 
 ```{r, warning=FALSE, message=FALSE, cache=TRUE}
-  
 d0_sample_vector <- metadata_df %>% filter(day == 0) %>% pull(sample_reference)
 
 d0_metadata <- metadata_df %>%
@@ -117,13 +119,156 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))){
   d0_DMP <- readRDS(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))
 }
 
+# Run ChAMP DMR analysis - one vs. all
+if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
+  cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
+  
+  dmr_results <- list()
+  
+  for (target in cell_lines) {
+    pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "All_Other_Lines")
+    pheno_binary <- factor(pheno_binary, levels = c(target, "All_Other_Lines"))
+    
+    dmr_result <- champ.DMR(
+      beta = d0_norm,
+      pheno = pheno_binary,
+      method = "Bumphunter",
+      arraytype = "EPIC"
+    )
+    
+    result_name <- paste0(target, "_vs_All_Other_Lines")
+    dmr_results[[result_name]] <- dmr_result
+  }
+  
+  saveRDS(dmr_results, file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
+
+}else{
+  dmr_results <- readRDS(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
+}
 
 
 ```
 
 
+## Overview of DMPs
+```{r, warning = FALSE, message = FALSE}
+#| label: fig-chromosome_map_d0
+#| fig-cap: "DNA methylation rate across cell lines. Methylation was averaged across all probes in 5 Mb bins. Red lines indicate significant DMRs."
+#| include: true
+#| cache: true
 
-## High-resolution clusters
+
+# ---- Generate plot ----
+epic_annot <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+
+genomic_locations <- epic_annot %>%
+  as.data.frame() %>%
+  rownames_to_column("probe") %>%
+  select(probe, chr, pos) %>%
+  as_tibble() %>%
+  filter(!chr %in% c("chrX", "chrY"))
+
+# Map chromosome sizes and assign bins (5 Mb)
+chr_sizes <- tribble(
+  ~chr, ~chr_len,
+  "chr1", 249250621,  "chr2", 243199373,  "chr3", 198022430,
+  "chr4", 191154276,  "chr5", 180915260,  "chr6", 171115067,
+  "chr7", 159138663,  "chr8", 146364022,  "chr9", 141213431,
+  "chr10", 135534747, "chr11", 135006516, "chr12", 133851895,
+  "chr13", 115169878, "chr14", 107349540, "chr15", 102531392,
+  "chr16", 90354753,  "chr17", 81195210,  "chr18", 78077248,
+  "chr19", 59128983,  "chr20", 63025520,  "chr21", 48129895,
+  "chr22", 51304566) %>%
+  mutate(chr_start = cumsum(lag(chr_len, default = 0)),
+         genomic_bin = floor(chr_start / 5000000))
+
+# Calculate overall genomic position and join with bins
+genomic_locations_with_offset <- genomic_locations %>%
+  inner_join(chr_sizes, by = "chr") %>%
+  mutate(genome_pos = chr_start + pos)
+
+# Calculate genomic bins for each probe, pivot with Beta values
+d0_chromosome_map <- d0_norm %>%
+  as.data.frame() %>%
+  rownames_to_column("probe") %>%
+  as_tibble() %>%
+  left_join(genomic_locations_with_offset %>% select(probe, genome_pos, pos, chr), by = "probe") %>%
+  pivot_longer(cols = -c(probe, genome_pos, pos, chr), names_to = "sample", values_to = "beta") %>%
+  left_join(d0_metadata %>%
+              mutate(cell_line_run = paste0(cell_line, "_", run)) %>%
+              select(Sample_Name, cell_line, cell_line_run) %>%
+              rename(sample = Sample_Name),
+            by = "sample") %>%
+  mutate(genomic_bin = floor(genome_pos / 5000000))
+
+# Obtain average beta values per bin per sample rep
+d0_avg_cell_line_binned <- d0_chromosome_map %>%
+  group_by(genomic_bin, cell_line_run) %>%
+  summarise(avg_beta = mean(beta, na.rm = TRUE), .groups = "drop") %>%
+  mutate(cell_line = str_remove(cell_line_run, "_[0-9]+"))
+
+# Unpack the DMR pairwise results, filter for significant DMRs and find the genomic bin associated with it
+dmr_regions_all <- bind_rows(
+  lapply(names(dmr_results), function(name) {
+    res <- dmr_results[[name]]$BumphunterDMR
+    if (!is.null(res) && nrow(res) > 0) {
+      res %>%
+        mutate(cell_line = str_replace(name, "_vs_All_Other_Lines", "")) %>%
+        select(cell_line, chr = seqnames, start, end)
+    } else {
+      NULL
+    }
+  })) %>% inner_join(chr_sizes, by = "chr") %>%
+  mutate(
+    genome_pos_start = chr_start + start,
+    genome_pos_end = chr_start + end,
+    genomic_bin = floor((chr_start + start) / 5000000)
+  ) %>% as_tibble()
+
+# ---- Generate plot ----
+ggplot(d0_avg_cell_line_binned) +
+  geom_line(linewidth = 0.1,
+            aes(x = genomic_bin, y = avg_beta, group = cell_line_run), 
+            colour = "#449ef2") +
+  geom_vline(data = chr_sizes,
+             aes(xintercept = genomic_bin),color = "gray60", linetype = "dashed") +
+  geom_vline(data = dmr_regions_all,
+             aes(xintercept = genomic_bin),
+             color = "red",linewidth = 0.2, alpha = 0.3) +
+  scale_color_brewer("Cell line", palette = "Spectral") +
+  xlab("Chromosome") + ylab("Average beta value (methylation level)") + 
+  scale_x_continuous(breaks = chr_sizes$genomic_bin, labels = str_remove(chr_sizes$chr, "chr")) +
+  facet_wrap(~cell_line, ncol = 1) +
+  guides(color = guide_legend(override.aes = list(alpha = 1, linewidth = 1))) +
+  standard_theme()
+
+
+```
+
+```{r}
+# Count the number of DMRs in each genomic bin
+dmr_bins_distribution <- dmr_regions_all %>%
+  group_by(genomic_bin, cell_line) %>%
+  summarise(count = n(), .groups = "drop")
+
+# Plot the distribution of DMRs across genomic bins
+ggplot(dmr_bins_distribution, aes(x = genomic_bin, y = count)) +
+  geom_vline(data = chr_sizes,
+             aes(xintercept = genomic_bin), color = "gray60", linetype = "dashed") +
+  geom_bar(stat = "identity", fill = "skyblue", color = "skyblue") +
+  xlab("Chromosome") + 
+  ylab("Number of DMRs") + 
+  scale_x_continuous(breaks = chr_sizes$genomic_bin, labels = str_remove(chr_sizes$chr, "chr")) +
+  facet_wrap(~cell_line, ncol = 1) +
+  standard_theme()
+
+
+
+
+```
+
+
+## Heatmap of genes
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-sig_probe_heatmap
 #| fig-cap: "Heatmap of all significant probes identified from pairwise analysis. Values are scaled beta scores"
@@ -163,6 +308,9 @@ d0_heatmap <-
 ```
 
 
+
+
+### Obtain genes for each heatmap cluster
 ```{r}
 d0_heatmap_clusters <- cutree(d0_heatmap$tree_row, k = 7)
 
@@ -199,3 +347,4 @@ gene_cluster_tibble <- tibble(
 )
 
 ```
+
