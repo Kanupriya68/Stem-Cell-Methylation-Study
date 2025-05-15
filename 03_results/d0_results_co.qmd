@@ -55,6 +55,7 @@ library(CGTCseq)
 library(minfi)
 library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
 library(tidyverse)
+library(dendextend)
 
 ```
 
@@ -65,12 +66,14 @@ library(tidyverse)
 #| cache: false
 
 # Setup paths
-data_path <- file.path(getwd(), "..", "data")
+# data_path <- file.path(getwd(), "..", "data")
+data_path <- file.path("data")
 
 # Load raw data
 champ_load_full <- readRDS(file.path(data_path, "ChAMP_output", "champ_load_full.rds"))
 
 ```
+
 # Data wrangling and initialization
 ```{r, warning=FALSE, message=FALSE, cache=TRUE}
 # Obtain tidy dataframes
@@ -79,12 +82,11 @@ metadata_df <- champ_load_full$pd %>% as_tibble() %>% dplyr::rename("row" = X) %
 
 beta_df <- champ_load_full$beta %>% as.data.frame() %>% rownames_to_column("barcode") %>% as_tibble()
 
-
-
 ```
 
 
 ```{r, warning=FALSE, message=FALSE, cache=TRUE}
+# ---- ChAMP pre-processing and normalization ----
 d0_sample_vector <- metadata_df %>% filter(day == 0) %>% pull(sample_reference)
 
 d0_metadata <- metadata_df %>%
@@ -107,8 +109,8 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "d0_norm.rds"))){
   d0_norm <- readRDS(file.path(data_path, "ChAMP_output", "d0_norm.rds"))
 }
 
-
-# Run the ChAMP DMP analysis
+# ---- ChAMP DMP analysis ----
+# Pairwise factorial 
 if(!file.exists(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))){
   d0_DMP <- champ.DMP(beta = d0_norm,
                       pheno= d0_metadata$cell_line)
@@ -119,6 +121,48 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))){
   d0_DMP <- readRDS(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))
 }
 
+# One vs. all approach
+if (!file.exists(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))) {
+  cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
+  
+  dmp_results <- list()
+  
+  for (target in cell_lines) {
+    message("Running DMP analysis: ", target, " vs all other lines...")
+    
+    # Create binary phenotype: target vs all others
+    pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "all_other_lines")
+    pheno_binary <- factor(pheno_binary, levels = c(target, "all_other_lines"))
+    
+    message("Sample group assignment:")
+    print(table(pheno_binary))
+    
+    # Run DMP analysis
+    dmp_result <- champ.DMP(
+      beta = d0_norm,
+      pheno = pheno_binary,
+      adjPVal = 0.05
+    )
+    
+    result_name <- paste0(target, "_vs_all_other_lines")
+    dmp_count <- if (!is.null(dmp_result[[result_name]])) {
+      nrow(dmp_result[[result_name]])
+    } else {
+      0
+    }
+    message("Number of DMPs found for ", result_name, ": ", dmp_count)
+    
+    dmp_results[[result_name]] <- dmp_result
+  }
+  
+  saveRDS(dmp_results, file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
+  message("DMP analysis completed and results saved.")
+  
+} else {
+  dmp_results <- readRDS(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
+}
+
+# ---- ChAMP DMR analysis ----
 # Run ChAMP DMR analysis - one vs. all
 if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
   cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
@@ -157,8 +201,7 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
 #| include: true
 #| cache: true
 
-
-# ---- Generate plot ----
+# ---- Generate genomic loci dataframe ----
 epic_annot <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
 
 genomic_locations <- epic_annot %>%
@@ -192,12 +235,13 @@ d0_chromosome_map <- d0_norm %>%
   as.data.frame() %>%
   rownames_to_column("probe") %>%
   as_tibble() %>%
-  left_join(genomic_locations_with_offset %>% select(probe, genome_pos, pos, chr), by = "probe") %>%
+  left_join(genomic_locations_with_offset %>% 
+  select(probe, genome_pos, pos, chr), by = "probe") %>%
   pivot_longer(cols = -c(probe, genome_pos, pos, chr), names_to = "sample", values_to = "beta") %>%
   left_join(d0_metadata %>%
               mutate(cell_line_run = paste0(cell_line, "_", run)) %>%
               select(Sample_Name, cell_line, cell_line_run) %>%
-              rename(sample = Sample_Name),
+              dplyr::rename(sample = Sample_Name),
             by = "sample") %>%
   mutate(genomic_bin = floor(genome_pos / 5000000))
 
@@ -242,7 +286,6 @@ ggplot(d0_avg_cell_line_binned) +
   guides(color = guide_legend(override.aes = list(alpha = 1, linewidth = 1))) +
   standard_theme()
 
-
 ```
 
 ```{r}
@@ -262,11 +305,23 @@ ggplot(dmr_bins_distribution, aes(x = genomic_bin, y = count)) +
   facet_wrap(~cell_line, ncol = 1) +
   standard_theme()
 
-
-
-
 ```
 
+```{r, warning = FALSE, message = FALSE}
+dmr_chrom_counts <- dmr_regions_all %>%
+  group_by(cell_line, chr) %>%
+  summarise(count = n()) %>%
+  mutate(chr_numeric = as.numeric(str_replace(chr, "chr", ""))) %>%
+  ungroup()
+
+ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count, fill = cell_line)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~cell_line) +
+  scale_fill_brewer("Cell line", palette = "Spectral") +
+  labs(x = "Chromosome", y = "Number of DMRs") +
+  scale_x_continuous(breaks = 1:22) +
+  standard_theme()
+```
 
 ## Heatmap of genes
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
@@ -275,19 +330,23 @@ ggplot(dmr_bins_distribution, aes(x = genomic_bin, y = count)) +
 #| include: true
 #| cache: true
 
-# Bind ChAMP outputs for significant probes. Do not use, just to pull probe ID's
-all_dmps <- bind_rows(lapply(d0_DMP, function(x) {
-  x %>% rownames_to_column("Probes") %>% filter(adj.P.Val < 0.01)
-})) %>% distinct(Probes, .keep_all = TRUE) %>% 
-  filter(gene!= "")
+# Get the list of significant probes from the DMP results
+# Have to subset x[[1]] because of weird formatting with ChAMP output
+all_dmps <- bind_rows(lapply(dmp_results, function(x) {
+  df <- x[[1]]  
+  df %>% rownames_to_column("probes") %>%
+    filter(adj.P.Val < 0.01)
+  })) %>%
+  distinct(probes, .keep_all = TRUE) %>%
+  filter(gene != "")
 
 
 genes_beta <- d0_norm %>%
   as.data.frame() %>%
-  rownames_to_column("Probes") %>%
-  semi_join(all_dmps, by = "Probes") %>%
-  left_join(all_dmps %>% select(Probes, gene), by = "Probes") %>%
-  select(-Probes) %>%
+  rownames_to_column("probes") %>%
+  semi_join(all_dmps, by ="probes") %>%
+  left_join(all_dmps %>% select(probes, gene), by ="probes") %>%
+  select(-probes) %>%
   group_by(gene) %>%
   summarise(across(everything(), mean, na.rm = TRUE), .groups = "drop") %>%
   column_to_rownames("gene")
@@ -307,44 +366,41 @@ d0_heatmap <-
 
 ```
 
-
-
-
 ### Obtain genes for each heatmap cluster
 ```{r}
-d0_heatmap_clusters <- cutree(d0_heatmap$tree_row, k = 7)
+# Set number of clusters
+k <- 6
 
-# Get the dendrogram from your pheatmap
-dend <- d0_heatmap$tree_row
+# Extract dendrogram from pheatmap object
 dend <- as.dendrogram(d0_heatmap$tree_row)
+dend_colurs <- c("#E41A1C", "#377EB8", "#4DAF4A", "#984EA3", "#FF7F00", "#DAA520")
 
-# Color branches by k clusters
-k <- 7
-dend_colored <- color_branches(dend, k = k)
+# Color branches by clusters
+dend_colored <- color_branches(dend, k = k, col = dend_colurs)
 
-# Choose colors (optional - for full control and legend matching)
-cluster_colors <- RColorBrewer::brewer.pal(k, "Set1")  # or viridis::viridis(k)
+# Cut tree to get cluster membership per leaf
+clusters <- cutree(dend_colored, k = k)
 
-# Force branch colors to match your palette
-dend_colored <- color_branches(dend, k = k, col = cluster_colors)
+# Get the order of leaves in dendrogram (left to right)
+leaf_order <- order.dendrogram(dend_colored)
 
-# Plot dendrogram
-plot(dend_colored, 
-     main = "Dendrogram with k=5 Clusters",
-     labels = FALSE)
+# Calculate median leaf position for each cluster (for label placement)
+cluster_positions <- sapply(1:k, function(cl) {
+  leaves_in_cl <- which(clusters == cl)
+  pos <- which(leaf_order %in% leaves_in_cl)
+  median(pos)
+})
 
-# Add legend
-legend("topright",
-       legend = paste("Cluster", 1:k),
-       fill = cluster_colors,
-       border = "black",
-       bty = "n")
+# Create labels for clusters
+cluster_labels <- paste("Cluster", 1:k)
 
+# Remove all leaf labels
+labels(dend_colored) <- rep("", length(labels(dend_colored)))
 
-gene_cluster_tibble <- tibble(
-  gene = names(d0_heatmap_clusters),
-  cluster = as.factor(d0_heatmap_clusters)
-)
+# Plot dendrogram without default labels or axes
+plot(dend_colored, main = "Dendrogram with k=6 Clusters", labels = FALSE, axes = FALSE, xlab = "")
+
+# Add cluster labels centered at median leaf position
+axis(1, at = cluster_positions, labels = cluster_labels, tick = FALSE, las = 2, cex.axis = 0.8)
 
 ```
-

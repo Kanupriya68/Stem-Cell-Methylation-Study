@@ -9,7 +9,7 @@ library(factoextra)
 library(umap)
 library(ENmix)
 
-
+# Load data
 source(here::here("src", "globals.R"))
 
 # Perform principal component analysis
