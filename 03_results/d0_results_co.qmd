@@ -56,6 +56,7 @@ library(minfi)
 library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
 library(tidyverse)
 library(dendextend)
+library(factoextra)
 
 ```
 
@@ -168,7 +169,7 @@ if (!file.exists(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))) {
 if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
   cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
   
-  dmr_results <- list()
+  dmr_result <- list()
   
   for (target in cell_lines) {
     pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "All_Other_Lines")
@@ -182,18 +183,61 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
     )
     
     result_name <- paste0(target, "_vs_All_Other_Lines")
-    dmr_results[[result_name]] <- dmr_result
+    dmr_result[[result_name]] <- dmr_result
   }
   
-  saveRDS(dmr_results, file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
+  saveRDS(dmr_result, file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
 
 }else{
-  dmr_results <- readRDS(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
+  dmr_result <- readRDS(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
 }
 
 
 ```
 
+
+## PCA
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-pca
+#| fig-cap: "PCA of D0 samples. Each point represents a sample, colored by cell line."
+
+pca_res <- prcomp(t(d0_norm), center = TRUE, scale. = FALSE)
+
+pca_scores <- as.data.frame(pca_res$x)
+
+pca_scores$sample <- colnames(d0_norm)
+pca_scores <- left_join(pca_scores, d0_metadata, by = c("sample" = "sample_reference"))
+
+
+ggplot(pca_scores, aes(x = PC1, y = PC2, color = cell_line)) +
+  geom_point(size = 3) +
+  scale_color_brewer("Cell line", palette = "Spectral") +
+  xlab(paste0("PC1 (", round(summary(pca_res)$importance[2, 1] * 100, 2), "%)")) +
+  ylab(paste0("PC2 (", round(summary(pca_res)$importance[2, 2] * 100, 2), "%)")) +
+  standard_theme() 
+
+
+
+
+
+```
+
+### PCA contributions
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-pca_contributions
+#| fig-cap: "Top contributors to PC1 and PC2."
+
+ggarrange(fviz_contrib(pca_res, choice = "var", axes = 1, top = 10) +
+    standard_theme() +
+    ggtitle("Top contributors to PC1") + 
+        xlab("Probe"),
+    fviz_contrib(pca_res, choice = "var", axes = 2, top = 10) +
+        standard_theme() +
+        ggtitle("Top contributors to PC2") +
+        xlab("Probe"),
+    nrow = 2)
+
+```
 
 ## Overview of DMPs
 ### DNA methylation rate across cell lines and DMPs
@@ -255,8 +299,8 @@ d0_avg_cell_line_binned <- d0_chromosome_map %>%
 
 # Unpack the DMR pairwise results, filter for significant DMRs and find the genomic bin associated with it
 dmr_regions_all <- bind_rows(
-  lapply(names(dmr_results), function(name) {
-    res <- dmr_results[[name]]$BumphunterDMR
+  lapply(names(dmr_result), function(name) {
+    res <- dmr_result[[name]]$BumphunterDMR
     if (!is.null(res) && nrow(res) > 0) {
       res %>%
         mutate(cell_line = str_replace(name, "_vs_All_Other_Lines", "")) %>%
@@ -281,7 +325,7 @@ ggplot(d0_avg_cell_line_binned) +
   geom_vline(data = dmr_regions_all,
              aes(xintercept = genomic_bin),
              color = "red",linewidth = 0.2, alpha = 0.3) +
-  scale_color_brewer("Cell line", palette = "Spectral") +
+  # scale_color_brewer("Cell line", palette = "Spectral") +
   xlab("Chromosome") + ylab("Average beta value (methylation level)") + 
   scale_x_continuous(breaks = chr_sizes$genomic_bin, labels = str_remove(chr_sizes$chr, "chr")) +
   facet_wrap(~cell_line, ncol = 1) +
@@ -318,10 +362,10 @@ dmr_chrom_counts <- dmr_regions_all %>%
   mutate(chr_numeric = as.numeric(str_replace(chr, "chr", ""))) %>%
   ungroup()
 
-ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count, fill = cell_line)) +
-  geom_col(position = "dodge") +
-  facet_wrap(~cell_line) +
-  scale_fill_brewer("Cell line", palette = "Spectral") +
+ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count)) +
+  geom_col(position = "dodge", fill = "skyblue") +
+  facet_wrap(~cell_line, ncol = 1) +
+  # scale_fill_brewer("Cell line", palette = "Spectral") +
   labs(x = "Chromosome", y = "Number of DMRs") +
   scale_x_continuous(breaks = 1:22) +
   standard_theme()
@@ -379,6 +423,12 @@ summarized_dmp_count <-
 #| cache: true
 
 
+total_counts <- all_dmps_df %>%
+  filter(abs(logFC) >= 0.3) %>%
+  group_by(cell_line) %>%
+  summarise(total = paste0("n = ",  n()), 
+            .groups = "drop")
+
 all_dmps_df %>% 
   filter(abs(logFC) >= 0.3) %>%
     group_by(cell_line, methylation_direction) %>% 
@@ -386,8 +436,11 @@ all_dmps_df %>%
   mutate(methylation_direction = factor(methylation_direction, 
                                        levels = c("Hypomethylated","NS", "Hypermethylated"))) %>% 
   ggplot(aes(x = cell_line, y = n, fill = methylation_direction)) +
-  ylab("Number of significant DMPs (log10)") +
+  ylab("Number of significant DMPs") +
   xlab("Cell line") +
+  geom_text(data = total_counts, 
+            aes(x = cell_line, y = c(200, 200, 4750, 4500),
+                label = total), inherit.aes = FALSE) +
   # scale_y_log10() +
   geom_bar(stat = "identity", position = position_dodge(),  colour = "black") +
   scale_fill_manual("Methylation type",
@@ -397,6 +450,28 @@ all_dmps_df %>%
 ```
 
 #### All DMPs by type
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-hypo_hyper_dmp
+#| fig-cap: "Number of hypo- and hypermethylated DMPs per cell line and methylation type. Hypo/hyper methylated DMPs are defined as having a deltaBeta <= -0.3 or >= 0.3 respectively."
+#| include: true
+#| cache: true
+
+ggplot(summarized_dmp_count) +
+  geom_bar(aes(x = feature, y = n, fill = methylation_direction),
+           position = position_dodge(),
+           stat = "identity",
+           color = "black") +
+  ylab("Number of significant DMPs") +
+  scale_fill_manual("Methylation type",
+                    values = c("Hypermethylated" = "#FF9999", "Hypomethylated" = "#66B3FF", 
+                    "NS" = "#999999")) +
+  facet_wrap(~cell_line, scales = "free_y") +
+  standard_theme()
+
+
+```
+
+#### Hypomethylated and Hypermethylated DMPs
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 
 
@@ -412,31 +487,6 @@ ggplot(summarized_dmp_count %>% filter(methylation_direction != "NS")) +
   standard_theme()
 
 ```
-
-
-### Hypomethylated and Hypermethylated DMPs
-
-```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
-#| label: fig-hypo_hyper_dmp
-#| fig-cap: "Number of hypo- and hypermethylated DMPs per cell line and methylation type. Hypo/hyper methylated DMPs are defined as having a deltaBeta <= -0.3 or >= 0.3 respectively."
-#| include: true
-#| cache: true
-
-ggplot(summarized_dmp_count) +
-  geom_bar(aes(x = feature, y = n, fill = methylation_direction),
-           position = position_dodge(),
-           stat = "identity",
-           color = "black") +
-  ylab("Number of significant DMPs (>= 0.3 deltaBeta)") +
-  scale_fill_manual("Methylation type",
-                    values = c("Hypermethylated" = "#FF9999", "Hypomethylated" = "#66B3FF", 
-                    "NS" = "#999999")) +
-  facet_wrap(~cell_line, scales = "free_y") +
-  standard_theme()
-
-
-```
-
 
 ## Heatmap of genes
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
