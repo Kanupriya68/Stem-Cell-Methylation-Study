@@ -125,14 +125,15 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))){
 if (!file.exists(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))) {
   cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
   
-  dmp_results <- list()
+  dmp_result <- list()
   
   for (target in cell_lines) {
     message("Running DMP analysis: ", target, " vs all other lines...")
     
     # Create binary phenotype: target vs all others
+    # ChAMP puts the negative control samples first, so put the target second so positive FC = target cell line
     pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "all_other_lines")
-    pheno_binary <- factor(pheno_binary, levels = c(target, "all_other_lines"))
+    pheno_binary <- factor(pheno_binary, levels = c("all_other_lines", target))
     
     message("Sample group assignment:")
     print(table(pheno_binary))
@@ -152,14 +153,14 @@ if (!file.exists(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))) {
     }
     message("Number of DMPs found for ", result_name, ": ", dmp_count)
     
-    dmp_results[[result_name]] <- dmp_result
+    dmp_result[[result_name]] <- dmp_result
   }
   
-  saveRDS(dmp_results, file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
+  saveRDS(dmp_result, file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
   message("DMP analysis completed and results saved.")
   
 } else {
-  dmp_results <- readRDS(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
+  dmp_result <- readRDS(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
 }
 
 # ---- ChAMP DMR analysis ----
@@ -195,6 +196,7 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
 
 
 ## Overview of DMPs
+### DNA methylation rate across cell lines and DMPs
 ```{r, warning = FALSE, message = FALSE}
 #| label: fig-chromosome_map_d0
 #| fig-cap: "DNA methylation rate across cell lines. Methylation was averaged across all probes in 5 Mb bins. Red lines indicate significant DMRs."
@@ -288,6 +290,7 @@ ggplot(d0_avg_cell_line_binned) +
 
 ```
 
+### Distribution of DMRs across chromosomes
 ```{r}
 # Count the number of DMRs in each genomic bin
 dmr_bins_distribution <- dmr_regions_all %>%
@@ -307,6 +310,7 @@ ggplot(dmr_bins_distribution, aes(x = genomic_bin, y = count)) +
 
 ```
 
+### Number of DMRs per chromosome
 ```{r, warning = FALSE, message = FALSE}
 dmr_chrom_counts <- dmr_regions_all %>%
   group_by(cell_line, chr) %>%
@@ -323,6 +327,117 @@ ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count, fill = cell_line)) +
   standard_theme()
 ```
 
+### Breakdown of DMPs
+
+```{r, warning = FALSE, message = FALSE}
+
+all_dmps_df <- bind_rows(
+  lapply(names(dmp_result), function(name) {
+    cell_line <- str_remove(name, "_vs_all_other_lines")
+    dmp_tbl <- dmp_result[[name]][[1]]
+    
+    if (!is.null(dmp_tbl)) {
+      dmp_tbl %>%
+        rownames_to_column("probe") %>%
+        mutate(cell_line = cell_line)
+    }
+  })) %>% as_tibble() %>% 
+  dplyr::mutate(
+    cell_line = cell_line,
+    cell_line_AVG = dplyr::coalesce(
+      !!sym("RCiB10_AVG"),
+      !!sym("CL01_AVG"),
+      !!sym("L01_AVG"),
+      !!sym("QH01_AVG")
+    )) %>% 
+  dplyr::select(-c("RCiB10_AVG", "CL01_AVG", "L01_AVG", "QH01_AVG")) %>% 
+  dplyr::select(probe, cell_line, cell_line_AVG, all_other_lines_AVG, everything()) %>%
+  mutate(
+    methylation_direction = case_when(
+      deltaBeta >= 0.3  ~ "Hypermethylated",
+      deltaBeta <= -0.3 ~ "Hypomethylated",
+      TRUE ~ "NS"))
+
+
+summarized_dmp_count <- 
+  all_dmps_df %>% 
+  group_by(cell_line, feature, methylation_direction) %>% 
+  summarise(n = n(), .groups = "drop") %>% 
+  complete(cell_line, feature, methylation_direction, fill = list(n = 0)) %>% 
+  mutate(methylation_direction = factor(methylation_direction, 
+                                       levels = c("Hypomethylated","NS", "Hypermethylated")))
+
+```
+
+
+#### DMP count
+```{r, warning = FALSE, message = FALSE, fig.width = 5, fig.height = 3}
+#| label: fig-dmp_count
+#| fig-cap: "Number of DMPs per cell line. DMPs were identified by comparing each cell line against all others. Only CpG sites with |deltaBeta| > 0.3 were considered significantly differentially methylated."
+
+#| include: true
+#| cache: true
+
+
+all_dmps_df %>% 
+  filter(abs(logFC) >= 0.3) %>%
+    group_by(cell_line, methylation_direction) %>% 
+    summarise(n = n(), .groups = "drop") %>% 
+  mutate(methylation_direction = factor(methylation_direction, 
+                                       levels = c("Hypomethylated","NS", "Hypermethylated"))) %>% 
+  ggplot(aes(x = cell_line, y = n, fill = methylation_direction)) +
+  ylab("Number of significant DMPs (log10)") +
+  xlab("Cell line") +
+  # scale_y_log10() +
+  geom_bar(stat = "identity", position = position_dodge(),  colour = "black") +
+  scale_fill_manual("Methylation type",
+                    values = c("Hypermethylated" = "#FF9999", "Hypomethylated" = "#66B3FF")) +
+  standard_theme()
+  
+```
+
+#### All DMPs by type
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+
+
+ggplot(summarized_dmp_count %>% filter(methylation_direction != "NS")) +
+  geom_bar(aes(x = feature, y = n, fill = methylation_direction),
+           position = position_dodge(),
+           stat = "identity",
+           color = "black") +
+  ylab("Number of significant DMPs (>= 0.3 deltaBeta)") +
+  scale_fill_manual("Methylation type",
+                    values = c("Hypermethylated" = "#FF9999", "Hypomethylated" = "#66B3FF")) +
+  facet_wrap(~cell_line, scales = "free_y") +
+  standard_theme()
+
+```
+
+
+### Hypomethylated and Hypermethylated DMPs
+
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-hypo_hyper_dmp
+#| fig-cap: "Number of hypo- and hypermethylated DMPs per cell line and methylation type. Hypo/hyper methylated DMPs are defined as having a deltaBeta <= -0.3 or >= 0.3 respectively."
+#| include: true
+#| cache: true
+
+ggplot(summarized_dmp_count) +
+  geom_bar(aes(x = feature, y = n, fill = methylation_direction),
+           position = position_dodge(),
+           stat = "identity",
+           color = "black") +
+  ylab("Number of significant DMPs (>= 0.3 deltaBeta)") +
+  scale_fill_manual("Methylation type",
+                    values = c("Hypermethylated" = "#FF9999", "Hypomethylated" = "#66B3FF", 
+                    "NS" = "#999999")) +
+  facet_wrap(~cell_line, scales = "free_y") +
+  standard_theme()
+
+
+```
+
+
 ## Heatmap of genes
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-sig_probe_heatmap
@@ -332,7 +447,7 @@ ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count, fill = cell_line)) +
 
 # Get the list of significant probes from the DMP results
 # Have to subset x[[1]] because of weird formatting with ChAMP output
-all_dmps <- bind_rows(lapply(dmp_results, function(x) {
+all_dmps <- bind_rows(lapply(dmp_result, function(x) {
   df <- x[[1]]  
   df %>% rownames_to_column("probes") %>%
     filter(adj.P.Val < 0.01)
@@ -364,10 +479,17 @@ d0_heatmap <-
            clustering_method = "ward.D2",
            color = viridis(256))
 
+d0_heatmap
+
 ```
 
 ### Obtain genes for each heatmap cluster
-```{r}
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-dendogram_gene_cluster
+#| fig-cap: "Dendrogram of heatmap clusters."
+#| include: true
+#| cache: true
+
 # Set number of clusters
 k <- 6
 
