@@ -132,38 +132,27 @@ if (!file.exists(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))) {
   for (target in cell_lines) {
     message("Running DMP analysis: ", target, " vs all other lines...")
     
-    # Create binary phenotype: target vs all others
-    # ChAMP puts the negative control samples first, so put the target second so positive FC = target cell line
-    pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "all_other_lines")
-    pheno_binary <- factor(pheno_binary, levels = c("all_other_lines", target))
+    pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "others")
+    pheno_binary <- factor(pheno_binary, levels = c("others", target))
     
-    message("Sample group assignment:")
-    print(table(pheno_binary))
     
     # Run DMP analysis
-    dmp_result <- champ.DMP(
+    dmp_result_iteration <- champ.DMP(
       beta = d0_norm,
       pheno = pheno_binary,
-      adjPVal = 0.05
+      adjPVal = 0.05,
+      compare.group = c("others", target)
     )
     
-    result_name <- paste0(target, "_vs_all_other_lines")
-    dmp_count <- if (!is.null(dmp_result[[result_name]])) {
-      nrow(dmp_result[[result_name]])
-    } else {
-      0
-    }
-    message("Number of DMPs found for ", result_name, ": ", dmp_count)
-    
-    dmp_result[[result_name]] <- dmp_result
+    dmp_result[[target]] <- dmp_result_iteration
   }
-  
+  # Save the DMP results
   saveRDS(dmp_result, file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
-  message("DMP analysis completed and results saved.")
-  
+
 } else {
   dmp_result <- readRDS(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
 }
+ 
 
 # ---- ChAMP DMR analysis ----
 # Run ChAMP DMR analysis - one vs. all
@@ -501,7 +490,7 @@ all_dmps_df <- bind_rows(
       !!sym("QH01_AVG")
     )) %>% 
   dplyr::select(-c("RCiB10_AVG", "CL01_AVG", "L01_AVG", "QH01_AVG")) %>% 
-  dplyr::select(probe, cell_line, cell_line_AVG, all_other_lines_AVG, everything()) %>%
+  dplyr::select(probe, cell_line, cell_line_AVG, others_AVG, everything()) %>%
   mutate(
     methylation_direction = case_when(
       deltaBeta >= 0.3  ~ "Hypermethylated",
@@ -519,6 +508,23 @@ summarized_dmp_count <-
 
 ```
 
+#### DeltaBeta distribution
+
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-deltaBeta_distribution
+
+all_dmps_df %>%
+  ggplot(aes(x = deltaBeta)) +
+  geom_histogram(bins = 50, fill = "steelblue", color = "black") +
+  facet_wrap(~cell_line, scales = "free_y") +
+  labs(
+    x = "Delta Beta",
+    y = "Number of Probes"
+  ) +
+  geom_vline(xintercept = c(-0.3, 0.3), color = "red", linetype = "dashed", size = 0.2) +
+  standard_theme()
+
+```
 
 #### DMP count
 ```{r, warning = FALSE, message = FALSE, fig.width = 5, fig.height = 3}
@@ -530,13 +536,13 @@ summarized_dmp_count <-
 
 
 total_counts <- all_dmps_df %>%
-  filter(abs(logFC) >= 0.3) %>%
+  filter(abs(deltaBeta) >= 0.3) %>%
   group_by(cell_line) %>%
   summarise(total = paste0("n = ",  n()), 
             .groups = "drop")
 
 all_dmps_df %>% 
-  filter(abs(logFC) >= 0.3) %>%
+  filter(abs(deltaBeta) >= 0.3) %>%
     group_by(cell_line, methylation_direction) %>% 
     summarise(n = n(), .groups = "drop") %>% 
   mutate(methylation_direction = factor(methylation_direction, 
@@ -563,11 +569,11 @@ all_dmps_df %>%
 #| cache: true
 
 ggplot(summarized_dmp_count) +
-  geom_bar(aes(x = feature, y = n, fill = methylation_direction),
+  geom_bar(aes(x = feature, y = n),
            position = position_dodge(),
            stat = "identity",
-           color = "black") +
-  ylab("Number of significant DMPs") +
+           color = "black", fill ="#66B3FF") +
+  ylab("Number of significant DMPs") + xlab("Feature") +
   scale_fill_manual("Methylation type",
                     values = c("Hypermethylated" = "#FF9999", "Hypomethylated" = "#66B3FF", 
                     "NS" = "#999999")) +
