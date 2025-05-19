@@ -146,6 +146,11 @@ if (!file.exists(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))) {
     
     dmp_result[[target]] <- dmp_result_iteration
   }
+  
+  # Weird factoring with CL01 - manually change the logFC and deltabeta (same thing)
+  dmp_result$CL01$CL01_to_others$logFC = dmp_result$CL01$CL01_to_others$logFC*-1 
+  dmp_result$CL01$CL01_to_others$deltaBeta = dmp_result$CL01$CL01_to_others$deltaBeta*-1
+  
   # Save the DMP results
   saveRDS(dmp_result, file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
 
@@ -460,13 +465,6 @@ gsea_outputs <-
 #   standard_theme()
 ```
 
-
-
-
-
-
-
-
 ### Breakdown of DMPs
 ```{r, warning = FALSE, message = FALSE}
 
@@ -521,7 +519,7 @@ all_dmps_df %>%
     x = "Delta Beta",
     y = "Number of Probes"
   ) +
-  geom_vline(xintercept = c(-0.3, 0.3), color = "red", linetype = "dashed", size = 0.2) +
+  geom_vline(xintercept = c(-0.3, 0.3), color = "red", linetype = "dashed", linewidth = 0.2) +
   standard_theme()
 
 ```
@@ -599,6 +597,93 @@ ggplot(summarized_dmp_count %>% filter(methylation_direction != "NS")) +
   standard_theme()
 
 ```
+
+### Top hypermethylated probes per cell line
+
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-top_hyper_dmps
+#| fig-cap: "Top 5 hypermethylated probes per cell line."
+top_probes <- all_dmps_df %>% group_by(cell_line) %>% top_n(5, deltaBeta) %>% pull(probe) %>% unique
+y_positions <- seq(from = 5.5, to = length(top_probes) + 0.5, by = 5)
+
+d0_long <- 
+  d0_norm %>% as.data.frame() %>% 
+  rownames_to_column("probe") %>% 
+  pivot_longer(cols = -probe, values_to = "norm_beta", names_to = "sample_reference") %>% 
+  left_join(d0_metadata)
+
+
+top_df <- 
+  d0_long %>% 
+  filter(probe %in% top_probes) %>% 
+  group_by(cell_line, probe) %>% 
+  mutate(avg_beta = mean(norm_beta)) %>% 
+  select(probe, cell_line, norm_beta, avg_beta)
+
+top_df$probe <- factor(top_df$probe, levels = top_probes)
+
+top_df %>% group_by(cell_line, probe) %>% 
+  summarize(avg_beta = mean(norm_beta)) %>% 
+  ggplot() + 
+  geom_point(aes(x = cell_line, y = probe, size = avg_beta, color = cell_line),
+             alpha = 0.7) +
+  scale_color_brewer("Cell line", palette = "Spectral") +
+  labs(x = "Cell line", y = "Probe", size = "Average beta") + 
+  guides(color = "none") +
+  geom_hline(yintercept = y_positions, color = "black", linetype = "dashed", alpha = 0.2) +  
+  scale_size_continuous(range = c(0, 10), breaks = c(0, 0.25, 0.5, 0.75, 1)) +
+  standard_theme() +
+  guides(color = "none") +
+  annotate("text",
+           x = 0.55, 
+           y = y_positions-0.5,
+           color = "#636363",
+           size = 3,
+           label = rev(c("QH01", "L01", "CL01", "RCiB10")))
+
+
+
+```
+
+### Top hypomethylated probes per cell line
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-top_hypo_dmps
+#| fig-cap: "Top 5 hypomethylated probes per cell line."
+
+bottom_probes <- all_dmps_df %>% group_by(cell_line) %>% top_n(-5, deltaBeta) %>% pull(probe) %>% unique
+y_positions <- seq(from = 5.5, to = length(bottom_probes) + 0.5, by = 5)
+
+bottom_df <- 
+  d0_long %>% 
+  filter(probe %in% bottom_probes) %>% 
+  group_by(cell_line, probe) %>% 
+  mutate(avg_beta = mean(norm_beta)) %>% 
+  select(probe, cell_line, norm_beta, avg_beta)
+
+bottom_df$probe <- factor(bottom_df$probe, levels = bottom_probes)
+
+bottom_df %>% group_by(cell_line, probe) %>% 
+  summarize(avg_beta = mean(norm_beta)) %>% 
+  ggplot() + 
+  geom_point(aes(x = cell_line, y = probe, size = avg_beta, color = cell_line),
+             alpha = 0.7) +
+  scale_color_brewer("Cell line", palette = "Spectral") +
+  labs(x = "Cell line", y = "Probe", size = "Average beta") + 
+  guides(color = "none") +
+  geom_hline(yintercept = y_positions, color = "black", linetype = "dashed", alpha = 0.2) +  
+  scale_size_continuous(range = c(0, 10), breaks = c(0, 0.25, 0.5, 0.75, 1)) +
+  standard_theme() +
+  guides(color = "none") +
+  annotate("text",
+           x = 0.55, 
+           y = y_positions-0.5,
+           color = "#636363",
+           size = 3,
+           label = rev(c("QH01", "L01", "CL01", "RCiB10")))
+
+
+```
+
 
 ## Heatmap of genes
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
@@ -688,3 +773,119 @@ plot(dend_colored, main = "Dendrogram with k=6 Clusters", labels = FALSE, axes =
 axis(1, at = cluster_positions, labels = cluster_labels, tick = FALSE, las = 2, cex.axis = 0.8)
 
 ```
+
+
+### Gene clusters 
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-gene_clusters_boxplot
+#| fig-cap: "Boxplot of beta values per cluster. Each point represents a sample, colored by cluster."
+k <- 6
+
+# Cut tree to get cluster membership per leaf
+clusters <- cutree(dend_colored, k = k)
+
+cluster_df <- 
+  genes_beta %>% rownames_to_column("gene") %>% 
+  pivot_longer(-gene, names_to = "Sample_Name", values_to = "beta") %>% 
+  left_join(d0_metadata) %>% 
+  left_join(., clusters %>% as.data.frame() %>% rownames_to_column("gene") %>% as_tibble() %>% 
+              rename("." = "hclust"))
+
+
+ggplot(cluster_df, aes(x = as.factor(hclust), y = beta, fill = as.factor(hclust))) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_point(shape = '.', alpha = 0.025,
+             position = position_jitterdodge(1)) +
+  facet_wrap(~cell_line) +
+  xlab("Cluster") + ylab("Beta") +
+  scale_fill_viridis_d("Cluster") +
+  standard_theme()
+
+```
+
+### Variable genes per cluster
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-gene_clusters_var
+#| fig-cap: "Top 5 variable genes per cluster. Each point represents a gene, colored by cluster."
+
+
+gene_variability <- cluster_df %>%
+  group_by(hclust, gene, cell_line) %>%
+  summarize(avg_beta = mean(beta), .groups = "drop") %>%
+  group_by(hclust, gene) %>%
+  summarize(beta_sd = sd(avg_beta), .groups = "drop")
+
+top_variable_genes <- gene_variability %>%
+  group_by(hclust) %>%
+  slice_max(beta_sd, n = 5) %>%
+  ungroup() %>%
+  arrange(hclust, desc(beta_sd)) %>%
+  mutate(gene = factor(gene, levels = unique(gene)))
+
+filtered_df <- cluster_df %>%
+  semi_join(top_variable_genes, by = c("hclust", "gene")) %>%
+  group_by(hclust, gene, cell_line) %>%
+  summarize(avg_beta = mean(beta), .groups = "drop") %>%
+  mutate(gene = factor(gene, levels = levels(top_variable_genes$gene)))
+
+ggplot(filtered_df) +
+  geom_point(aes(x = cell_line, y = gene, size = avg_beta, colour = as.factor(hclust)),
+             alpha = 0.8) +
+  labs(x = "Cell line", y = "Gene", size = "Average beta") +
+  standard_theme() +
+  scale_color_viridis_d("Cluster") +
+  scale_size_continuous(range = c(2, 10))
+
+```
+
+### Gene cluster ORA
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-gene_clusters_ora
+#| fig-cap: "Top 5 KEGG pathways per cluster. Each point represents a pathway, colored by effect size."
+
+
+clusters <- cutree(dend_colored, k = k)
+gene_clusters <- split(names(clusters), clusters)
+
+genes_entrez <- bitr(unlist(gene_clusters), fromType = "SYMBOL",
+                     toType = "ENTREZID", OrgDb = org.Hs.eg.db)
+
+# Split again by cluster
+entrez_clusters <- split(genes_entrez$ENTREZID, clusters[genes_entrez$SYMBOL])
+
+kegg_results <- lapply(entrez_clusters, function(genes) {
+  enrichKEGG(gene = genes, organism = "hsa", pvalueCutoff = 0.05)
+})
+
+# Extract top 5 pathways per cluster
+top_kegg_paths <- imap_dfr(kegg_results, function(res, cluster_id) {
+  if (is.null(res) || nrow(res@result) == 0) return(NULL)
+  as_tibble(res@result) %>%
+    filter(!category %in% c("Human Diseases", "Organismal Systems"),
+           !is.na(category)) %>% 
+    arrange(p.adjust) %>%
+    slice_head(n = 5) %>%
+    mutate(cluster = as.character(cluster_id))
+}) 
+
+# Make cluster a factor for plotting order if needed
+top_kegg_paths$cluster <- factor(top_kegg_paths$cluster, levels = sort(unique(top_kegg_paths$cluster)))
+
+# Reorder Description within cluster by significance for better plotting
+top_kegg_paths <- top_kegg_paths %>%
+  group_by(cluster) %>%
+  mutate(Description = fct_reorder(Description, p.adjust, .desc = FALSE)) %>%
+  ungroup() %>%
+  separate(GeneRatio, into = c("count", "total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = count / total)
+
+ggplot(top_kegg_paths, aes(x = cluster, y = Description, size = FoldEnrichment, color = GeneRatio_numeric)) +
+  geom_point() +
+  scale_color_viridis_c() +
+  labs(x = "Cluster", y = "KEGG Pathway", size = "Effect size", color = "Gene ratio") +
+  standard_theme()
+
+
+```
+
+
