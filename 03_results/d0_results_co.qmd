@@ -57,6 +57,7 @@ library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
 library(tidyverse)
 library(dendextend)
 library(factoextra)
+library(tidytext)
 
 ```
 
@@ -371,8 +372,113 @@ ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count)) +
   standard_theme()
 ```
 
-### Breakdown of DMPs
+### Top methylated genomic bins
+```{r, warning = FALSE, message = FALSE}
+#| label: fig-top_dmrs
+#| fig-cap: "Top 10 hypermethylated  DMRs per cell line. DMRs were identified by comparing each cell line against all others. Only CpG sites with |deltaBeta| > 0.3 were considered significantly differentially methylated."
 
+cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
+
+top_dmrs <- 
+  map2(names(dmr_result), cell_lines, function(.x, .y) {
+    
+    tmp <- dmr_result[[.x]][[1]] %>% 
+      as_tibble() %>% 
+      mutate(cell_line = .y) %>% 
+      select(cell_line, seqnames, start, end, value, everything()) %>%
+      left_join(chr_sizes %>% select(chr, chr_start), by = c("seqnames" = "chr")) %>%
+      mutate(
+        genomic_start = chr_start + start,
+        genomic_end = chr_start + end,
+        genomic_bin_start = floor(genomic_start / 5000000),
+        genomic_bin_end = floor(genomic_end / 5000000)
+      )
+    
+    bind_rows(
+      slice_max(tmp %>% filter(value > 0), order_by = value, n = 10),
+      slice_min(tmp %>% filter(value < 0), order_by = value, n = 10)
+    ) 
+    
+  }) %>% bind_rows()
+
+
+top_dmrs %>% 
+  filter(value > 0) %>% 
+  mutate(chr_bin = paste0(genomic_bin_start, "\n(", seqnames, ")"),
+         chr_bin = reorder_within(chr_bin, -value, cell_line)) %>%
+  ggplot(aes(x = reorder(chr_bin, -value), y = value, group = end, fill = cell_line)) +
+  geom_col(position = position_dodge(), colour = "black", show.legend = FALSE) +
+  facet_wrap(~cell_line, scales = "free_x") +
+  scale_fill_brewer("Cell line", palette = "Spectral") +
+  xlab("\nGenomic bin (5 Mb)") + ylab("Methylation magnitude") +
+  scale_x_reordered() + # <<— Required to work with reorder_within
+  scale_y_continuous(breaks = seq(0, 6, by = 1)) + 
+  standard_theme()
+
+```
+
+### Bottom methylated genomic bins
+```{r, warning = FALSE, message = FALSE}
+#| label: fig-bottom_dmrs
+#| fig-cap: "Top 10 hypomethylated DMRs per cell line. DMRs were identified by comparing each cell line against all others. Only CpG sites with |deltaBeta| > 0.3 were considered significantly differentially methylated."
+
+top_dmrs %>% 
+  filter(value < 0) %>% 
+  mutate(chr_bin = paste0(genomic_bin_start, "\n(", seqnames, ")"),
+         chr_bin = reorder_within(chr_bin, -value, cell_line)) %>%
+  ggplot(aes(x = reorder(chr_bin, value), y = value, group = end, fill = cell_line)) +
+  geom_col(position = position_dodge(), colour = "black", show.legend = FALSE) +
+  facet_wrap(~cell_line, scales = "free_x") +
+  scale_fill_brewer("Cell line", palette = "Spectral") +
+  xlab("\nGenomic bin (5 Mb)") + ylab("Methylation magnitude") +
+  scale_x_reordered() + # <<— Required to work with reorder_within
+  standard_theme()
+
+```
+
+
+
+
+### DMR GSEA per cell line
+```{r, warning = FALSE, message = FALSE}
+
+gsea_outputs <- 
+  map(set_names(names(dmr_result)), ~{
+    champ.GSEA(
+      beta = d0_norm,
+      DMR = dmr_result[[.x]],
+      DMP = NULL,
+      arraytype = "450K",
+      adjPval = 0.05,
+      method = "fisher"
+    )
+  })
+
+
+# gsea_outputs$RCiB10_vs_All_Other_Lines$DMR %>% 
+#   as.data.frame %>% 
+#   as_tibble() %>% 
+#   ggplot(aes(reorder(Gene_List, OR),
+#              y = -log10(adjPval),
+#              size = fRep)) +
+#   geom_point() +
+#   coord_flip() +
+#   labs(
+#     x = "",
+#     y = expression(-log[10]~"(Adjusted P-value)"),
+#     size = "Fraction of overlap"
+#   ) +
+#   standard_theme()
+```
+
+
+
+
+
+
+
+
+### Breakdown of DMPs
 ```{r, warning = FALSE, message = FALSE}
 
 all_dmps_df <- bind_rows(
