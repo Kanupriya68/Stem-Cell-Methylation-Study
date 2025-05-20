@@ -212,9 +212,6 @@ ggplot(pca_scores, aes(x = PC1, y = PC2, color = cell_line)) +
   standard_theme() 
 
 
-
-
-
 ```
 
 ### PCA contributions
@@ -369,66 +366,45 @@ ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count)) +
 ### Top methylated genomic bins
 ```{r, warning = FALSE, message = FALSE}
 #| label: fig-top_dmrs
-#| fig-cap: "Top 10 hypermethylated  DMRs per cell line. DMRs were identified by comparing each cell line against all others. Only CpG sites with |deltaBeta| > 0.3 were considered significantly differentially methylated."
+#| fig-cap: "Top 10 hypermethylated and hypomethylated DMRs per cell line. DMRs were identified by comparing each cell line against all others. Only CpG sites with |deltaBeta| > 0.3 were considered significantly differentially methylated."
 
 cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
 
-top_dmrs <- 
-  map2(names(dmr_result), cell_lines, function(.x, .y) {
-    
-    tmp <- dmr_result[[.x]][[1]] %>% 
-      as_tibble() %>% 
-      mutate(cell_line = .y) %>% 
-      select(cell_line, seqnames, start, end, value, everything()) %>%
-      left_join(chr_sizes %>% select(chr, chr_start), by = c("seqnames" = "chr")) %>%
-      mutate(
-        genomic_start = chr_start + start,
-        genomic_end = chr_start + end,
-        genomic_bin_start = floor(genomic_start / 5000000),
-        genomic_bin_end = floor(genomic_end / 5000000)
-      )
-    
-    bind_rows(
-      slice_max(tmp %>% filter(value > 0), order_by = value, n = 10),
-      slice_min(tmp %>% filter(value < 0), order_by = value, n = 10)
-    ) 
-    
-  }) %>% bind_rows()
+top_dmrs_combined <- top_dmrs %>%
+  mutate(
+    bin_str = as.character(genomic_bin_start),
+    chr_str = as.character(seqnames)
+  ) %>%
+  group_by(cell_line, bin_str, chr_str) %>%
+  mutate(
+    dup_id = row_number(),
+    dup_count = n(),
+    chr_bin = if_else(
+      dup_count > 1,
+      paste0(bin_str, "_", dup_id, " (", chr_str, ")"),
+      paste0(bin_str, " (", chr_str, ")"))
+  ) %>%
+  ungroup() %>%
+  mutate(chr_bin = reorder_within(chr_bin, value, cell_line)) %>%
+  select(-bin_str, -chr_str, -dup_id, -dup_count)
 
 
-top_dmrs %>% 
-  filter(value > 0) %>% 
-  mutate(chr_bin = paste0(genomic_bin_start, "\n(", seqnames, ")"),
-         chr_bin = reorder_within(chr_bin, -value, cell_line)) %>%
-  ggplot(aes(x = reorder(chr_bin, -value), y = value, group = end, fill = cell_line)) +
+
+ggplot(top_dmrs_combined, aes(x = value, y = chr_bin, fill = cell_line, group = chr_bin)) +
   geom_col(position = position_dodge(), colour = "black", show.legend = FALSE) +
-  facet_wrap(~cell_line, scales = "free_x") +
+  facet_wrap(~cell_line, scales = "free_y") +
   scale_fill_brewer("Cell line", palette = "Spectral") +
-  xlab("\nGenomic bin (5 Mb)") + ylab("Methylation magnitude") +
-  scale_x_reordered() + # <<— Required to work with reorder_within
-  scale_y_continuous(breaks = seq(0, 6, by = 1)) + 
+  scale_y_reordered() +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray50") +
+  xlab("\nΔβ (DMR methylation change)") +
+  ylab("Genomic bin (5 Mb)\n") +
   standard_theme()
+
+
 
 ```
 
-### Bottom methylated genomic bins
-```{r, warning = FALSE, message = FALSE}
-#| label: fig-bottom_dmrs
-#| fig-cap: "Top 10 hypomethylated DMRs per cell line. DMRs were identified by comparing each cell line against all others. Only CpG sites with |deltaBeta| > 0.3 were considered significantly differentially methylated."
 
-top_dmrs %>% 
-  filter(value < 0) %>% 
-  mutate(chr_bin = paste0(genomic_bin_start, "\n(", seqnames, ")"),
-         chr_bin = reorder_within(chr_bin, -value, cell_line)) %>%
-  ggplot(aes(x = reorder(chr_bin, value), y = value, group = end, fill = cell_line)) +
-  geom_col(position = position_dodge(), colour = "black", show.legend = FALSE) +
-  facet_wrap(~cell_line, scales = "free_x") +
-  scale_fill_brewer("Cell line", palette = "Spectral") +
-  xlab("\nGenomic bin (5 Mb)") + ylab("Methylation magnitude") +
-  scale_x_reordered() + # <<— Required to work with reorder_within
-  standard_theme()
-
-```
 
 
 
@@ -779,6 +755,7 @@ axis(1, at = cluster_positions, labels = cluster_labels, tick = FALSE, las = 2, 
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-gene_clusters_boxplot
 #| fig-cap: "Boxplot of beta values per cluster. Each point represents a sample, colored by cluster."
+
 k <- 6
 
 # Cut tree to get cluster membership per leaf
@@ -834,7 +811,7 @@ ggplot(filtered_df) +
   labs(x = "Cell line", y = "Gene", size = "Average beta") +
   standard_theme() +
   scale_color_viridis_d("Cluster") +
-  scale_size_continuous(range = c(2, 10))
+  scale_size_continuous(range = c(2, 10)) 
 
 ```
 
@@ -889,3 +866,32 @@ ggplot(top_kegg_paths, aes(x = cluster, y = Description, size = FoldEnrichment, 
 ```
 
 
+### Gene TSS
+
+```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
+#| label: fig-tss
+#| fig-cap: "Top 15 genes exhibited large differences between cell lines (ranked by Δβ) for TSS features."
+tss_summary <- all_dmps_df %>%
+  filter(feature == "TSS200") %>%
+  group_by(cell_line, gene) %>%
+  summarise(mean_deltaBeta = mean(deltaBeta, na.rm = TRUE), .groups = "drop")
+
+top_genes <- tss_summary %>%
+  group_by(cell_line) %>%
+  slice_max(order_by = abs(mean_deltaBeta), n = 15) %>%
+  ungroup()
+
+
+ggplot(top_genes, aes(x = reorder_within(gene, mean_deltaBeta, cell_line),  y = mean_deltaBeta, fill = cell_line)) +
+  geom_col(show.legend = FALSE, colour = "black") +
+  facet_wrap(~cell_line, scales = "free_y") +
+  scale_fill_brewer(palette = "Spectral") +
+  coord_flip() +
+  scale_x_reordered() +  
+  labs(
+    x = "Gene (TSS200)",
+    y = "Mean Δβ",
+  ) +
+  standard_theme()
+
+```
