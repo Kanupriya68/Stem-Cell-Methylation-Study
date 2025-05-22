@@ -45,7 +45,7 @@ editor_options:
 ---
 
 
-```{r, warning=FALSE, message=FALSE, cache=TRUE}
+```{r, warning=FALSE, message=FALSE}
 library(tidyverse)
 library(ChAMP)
 library(pheatmap)
@@ -54,30 +54,25 @@ library(dendextend)
 library(CGTCseq)
 library(minfi)
 library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
-library(tidyverse)
 library(dendextend)
 library(factoextra)
 library(tidytext)
+library(ggpubr)
 
-```
-
-
-```{r, warning=FALSE, message=FALSE, cache=TRUE}
-#| label: Data setup
-#| include: false
-#| cache: false
-
-# Setup paths
-# data_path <- file.path(getwd(), "..", "data")
-data_path <- file.path("data")
-
-# Load raw data
-champ_load_full <- readRDS(file.path(data_path, "ChAMP_output", "champ_load_full.rds"))
 
 ```
 
 # Data wrangling and initialization
 ```{r, warning=FALSE, message=FALSE, cache=TRUE}
+#| label: Data setup
+#| include: false
+
+# Setup paths
+data_path <- file.path(getwd(), "..", "data")
+
+# Load raw data
+champ_load_full <- readRDS(file.path(data_path, "ChAMP_output", "champ_load_full.rds"))
+
 # Obtain tidy dataframes
 metadata_df <- champ_load_full$pd %>% as_tibble() %>% dplyr::rename("row" = X) %>% 
   mutate(sample_name = paste0(cell_line, "_", tolower(diff_process), "_d", day))
@@ -85,6 +80,7 @@ metadata_df <- champ_load_full$pd %>% as_tibble() %>% dplyr::rename("row" = X) %
 beta_df <- champ_load_full$beta %>% as.data.frame() %>% rownames_to_column("barcode") %>% as_tibble()
 
 ```
+
 
 
 ```{r, warning=FALSE, message=FALSE, cache=TRUE}
@@ -189,8 +185,7 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
 
 
 ```
-
-
+# Sample-level differences
 ## PCA
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-pca
@@ -201,8 +196,7 @@ pca_res <- prcomp(t(d0_norm), center = TRUE, scale. = FALSE)
 pca_scores <- as.data.frame(pca_res$x)
 
 pca_scores$sample <- colnames(d0_norm)
-pca_scores <- left_join(pca_scores, d0_metadata, by = c("sample" = "sample_reference"))
-
+pca_scores <- dplyr::left_join(pca_scores, d0_metadata, by = c("sample" = "sample_reference"))
 
 ggplot(pca_scores, aes(x = PC1, y = PC2, color = cell_line)) +
   geom_point(size = 3) +
@@ -231,7 +225,9 @@ ggarrange(fviz_contrib(pca_res, choice = "var", axes = 1, top = 10) +
 
 ```
 
-## Overview of DMPs
+# DMR overview
+
+## Genomic loci
 ### DNA methylation rate across cell lines and DMPs
 ```{r, warning = FALSE, message = FALSE}
 #| label: fig-chromosome_map_d0
@@ -370,6 +366,29 @@ ggplot(dmr_chrom_counts, aes(x = chr_numeric, y = count)) +
 
 cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
 
+top_dmrs <- 
+  map2(names(dmr_result), cell_lines, function(.x, .y) {
+    
+    tmp <- dmr_result[[.x]][[1]] %>% 
+      as_tibble() %>% 
+      mutate(cell_line = .y) %>% 
+      select(cell_line, seqnames, start, end, value, everything()) %>%
+      left_join(chr_sizes %>% select(chr, chr_start), by = c("seqnames" = "chr")) %>%
+      mutate(
+        genomic_start = chr_start + start,
+        genomic_end = chr_start + end,
+        genomic_bin_start = floor(genomic_start / 5000000),
+        genomic_bin_end = floor(genomic_end / 5000000)
+      )
+    
+    bind_rows(
+      slice_max(tmp %>% filter(value > 0), order_by = value, n = 10),
+      slice_min(tmp %>% filter(value < 0), order_by = value, n = 10)
+    ) 
+    
+  }) %>% bind_rows()
+
+
 top_dmrs_combined <- top_dmrs %>%
   mutate(
     bin_str = as.character(genomic_bin_start),
@@ -400,48 +419,12 @@ ggplot(top_dmrs_combined, aes(x = value, y = chr_bin, fill = cell_line, group = 
   ylab("Genomic bin (5 Mb)\n") +
   standard_theme()
 
-
-
 ```
 
 
 
-
-
-
-### DMR GSEA per cell line
-```{r, warning = FALSE, message = FALSE}
-
-gsea_outputs <- 
-  map(set_names(names(dmr_result)), ~{
-    champ.GSEA(
-      beta = d0_norm,
-      DMR = dmr_result[[.x]],
-      DMP = NULL,
-      arraytype = "450K",
-      adjPval = 0.05,
-      method = "fisher"
-    )
-  })
-
-
-# gsea_outputs$RCiB10_vs_All_Other_Lines$DMR %>% 
-#   as.data.frame %>% 
-#   as_tibble() %>% 
-#   ggplot(aes(reorder(Gene_List, OR),
-#              y = -log10(adjPval),
-#              size = fRep)) +
-#   geom_point() +
-#   coord_flip() +
-#   labs(
-#     x = "",
-#     y = expression(-log[10]~"(Adjusted P-value)"),
-#     size = "Fraction of overlap"
-#   ) +
-#   standard_theme()
-```
-
-### Breakdown of DMPs
+# DMP overview
+## Breakdown of DMPs
 ```{r, warning = FALSE, message = FALSE}
 
 all_dmps_df <- bind_rows(
@@ -482,8 +465,7 @@ summarized_dmp_count <-
 
 ```
 
-#### DeltaBeta distribution
-
+### DeltaBeta distribution
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-deltaBeta_distribution
 
@@ -500,7 +482,7 @@ all_dmps_df %>%
 
 ```
 
-#### DMP count
+### DMP count
 ```{r, warning = FALSE, message = FALSE, fig.width = 5, fig.height = 3}
 #| label: fig-dmp_count
 #| fig-cap: "Number of DMPs per cell line. DMPs were identified by comparing each cell line against all others. Only CpG sites with |deltaBeta| > 0.3 were considered significantly differentially methylated."
@@ -535,7 +517,7 @@ all_dmps_df %>%
   
 ```
 
-#### All DMPs by type
+### All DMPs by type
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-hypo_hyper_dmp
 #| fig-cap: "Number of hypo- and hypermethylated DMPs per cell line and methylation type. Hypo/hyper methylated DMPs are defined as having a deltaBeta <= -0.3 or >= 0.3 respectively."
@@ -557,7 +539,7 @@ ggplot(summarized_dmp_count) +
 
 ```
 
-#### Hypomethylated and Hypermethylated DMPs
+## Hypomethylated and Hypermethylated DMPs
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 
 
@@ -575,7 +557,6 @@ ggplot(summarized_dmp_count %>% filter(methylation_direction != "NS")) +
 ```
 
 ### Top hypermethylated probes per cell line
-
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-top_hyper_dmps
 #| fig-cap: "Top 5 hypermethylated probes per cell line."
@@ -706,7 +687,7 @@ d0_heatmap
 
 ```
 
-### Obtain genes for each heatmap cluster
+### Gene dendogram
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-dendogram_gene_cluster
 #| fig-cap: "Dendrogram of heatmap clusters."
@@ -759,15 +740,14 @@ axis(1, at = cluster_positions, labels = cluster_labels, tick = FALSE, las = 2, 
 k <- 6
 
 # Cut tree to get cluster membership per leaf
-clusters <- cutree(dend_colored, k = k)
+clusters <- cutree(dend, k = k)
 
 cluster_df <- 
   genes_beta %>% rownames_to_column("gene") %>% 
   pivot_longer(-gene, names_to = "Sample_Name", values_to = "beta") %>% 
-  left_join(d0_metadata) %>% 
+  left_join(., d0_metadata) %>% 
   left_join(., clusters %>% as.data.frame() %>% rownames_to_column("gene") %>% as_tibble() %>% 
-              rename("." = "hclust"))
-
+              dplyr::rename(hclust = "."))
 
 ggplot(cluster_df, aes(x = as.factor(hclust), y = beta, fill = as.factor(hclust))) +
   geom_boxplot(outlier.shape = NA) +
@@ -784,7 +764,6 @@ ggplot(cluster_df, aes(x = as.factor(hclust), y = beta, fill = as.factor(hclust)
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-gene_clusters_var
 #| fig-cap: "Top 5 variable genes per cluster. Each point represents a gene, colored by cluster."
-
 
 gene_variability <- cluster_df %>%
   group_by(hclust, gene, cell_line) %>%
@@ -819,9 +798,13 @@ ggplot(filtered_df) +
 ```{r, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 5}
 #| label: fig-gene_clusters_ora
 #| fig-cap: "Top 5 KEGG pathways per cluster. Each point represents a pathway, colored by effect size."
+#| cache: true
 
+# Prevent earlier conflicts with earlier packages...
+library(clusterProfiler) 
+library(org.Hs.eg.db) 
 
-clusters <- cutree(dend_colored, k = k)
+clusters <- cutree(dend, k = k)
 gene_clusters <- split(names(clusters), clusters)
 
 genes_entrez <- bitr(unlist(gene_clusters), fromType = "SYMBOL",
