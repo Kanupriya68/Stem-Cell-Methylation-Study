@@ -85,14 +85,21 @@ The following data groups were created in order to segregate analyses depending 
 These groups were created by subsetting the full data. Then, for each subset, normalization was done using ChAMP.
 
 ```{r ChAMP_preprocessing_and_normalization, results=F  }
+# Repeats are removed
+metadata_df_clean <- subset(metadata_df,Sample_Name!="SCED1690b")
+metadata_df_clean$sample_reference[metadata_df_clean$sample_reference == "SCED1690"] <- "SCED1690a"
+metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1896r")
+metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1874r")
+
+# Creation of objects
 groups <- c("D0","Endo","Ecto","Meso")
 for (g in seq_along(groups) ) {
   if (groups[g]=="D0") {
-    sample_vector_g <- metadata_df %>% filter(day == 0) %>% pull(sample_reference)
-    metadata_g <- metadata_df %>% filter(day == 0) %>% mutate(diff_process = groups[g])
+    sample_vector_g <- metadata_df_clean %>% filter(day == 0) %>% pull(sample_reference)
+    metadata_g <- metadata_df_clean %>% filter(day == 0) %>% mutate(diff_process = groups[g])
     beta_g <- beta_df[,c("barcode", sample_vector_g)]
   } else {
-    metadata_g <- metadata_df %>% filter(day == '0' | diff_process == groups[g] ) %>% mutate(diff_process = groups[g])
+    metadata_g <- metadata_df_clean %>% filter(day == '0' | diff_process == groups[g] ) %>% mutate(diff_process = groups[g])
     sample_vector_g <- metadata_g %>% pull(sample_reference)
     beta_g <- beta_df[,c("barcode", sample_vector_g)]
   }
@@ -112,167 +119,34 @@ for (g in seq_along(groups) ) {
 rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
 ```
 
-
-
-
-### Day 0 samples
-
-Data corresponding to Day 0 samples (i.e., at pluripotency state before initiation of differentiation) are selected and normalized using ChAMP.
-
-```{r ChAMP_preprocessing_and_normalization_day_0, results=F  }
-# Sample selection
-{
-  d0_sample_vector <- metadata_df %>% filter(day == 0) %>% pull(sample_reference)
-  d0_metadata <- metadata_df %>%
-    filter(day == '0') %>% 
-    mutate(diff_process = "Pluripotent")
-  
-  d0_beta <- beta_df[,c("barcode", d0_sample_vector)]
-}
-
-# Normalization
-if(!file.exists(file.path(data_path,  "d0_norm.rds"))){
-  d0_norm <- champ.norm(beta=d0_beta %>% column_to_rownames("barcode"),
-                      arraytype="EPIC",
-                      cores=25)
-  
-  saveRDS(d0_norm, file.path(data_path, "d0_norm.rds"))
-  
-}else{
-  d0_norm <- readRDS(file.path(data_path,  "d0_norm.rds"))
-}
-```
-
-### Ectoderm differentiation samples
-
-Data corresponding to ectoderm differentiation samples samples are selected and normalized using ChAMP.
-
-```{r ChAMP_preprocessing_and_normalization_ecto results=F  }
-# Sample selection
-{
-  ecto_metadata <- metadata_df %>%
-    filter(day == '0' | diff_process == 'Ecto' ) %>% 
-    mutate(diff_process = "Ecto")
-  ecto_sample_vector <- ecto_metadata %>% pull(sample_reference)
-  ecto_beta <- beta_df[,c("barcode", ecto_sample_vector)]
-}
-
-# Normalization
-if(!file.exists(file.path(data_path,  "ecto_norm.rds"))){
-  ecto_norm <- champ.norm(beta=ecto_beta %>% column_to_rownames("barcode"),
-                      arraytype="EPIC",
-                      cores=25)
-  saveRDS(ecto_norm, file.path(data_path, "ecto_norm.rds"))
-}else{
-  ecto_norm <- readRDS(file.path(data_path,  "ecto_norm.rds"))
-}
-```
-
-### Endoderm differentiation samples
-
-Data corresponding to endoderm differentiation samples samples are selected and normalized using ChAMP.
-
-```{r ChAMP_preprocessing_and_normalization_endo results=F  }
-# Sample selection
-{
-  endo_metadata <- metadata_df %>%
-    filter(day == '0' | diff_process == 'Endo' ) %>% 
-    mutate(diff_process = "Endo")
-  endo_sample_vector <- endo_metadata %>% pull(sample_reference)
-  endo_beta <- beta_df[,c("barcode", endo_sample_vector)]
-}
-
-# Normalization
-if(!file.exists(file.path(data_path,  "endo_norm.rds"))){
-  endo_norm <- champ.norm(beta=endo_beta %>% column_to_rownames("barcode"),
-                      arraytype="EPIC",
-                      cores=25)
-  saveRDS(endo_norm, file.path(data_path, "endo_norm.rds"))
-}else{
-  endo_norm <- readRDS(file.path(data_path,  "endo_norm.rds"))
-}
-```
-
-### Mesoderm differentiation samples
-
-Data corresponding to mesoderm differentiation samples samples are selected and normalized using ChAMP.
-
-```{r ChAMP_preprocessing_and_normalization_meso results=F  }
-# Sample selection
-{
-  meso_metadata <- metadata_df %>%
-    filter(day == '0' | diff_process == 'Meso' ) %>% 
-    mutate(diff_process = "Meso")
-  meso_sample_vector <- meso_metadata %>% pull(sample_reference)
-  meso_beta <- beta_df[,c("barcode", meso_sample_vector)]
-}
-
-# Normalization
-if(!file.exists(file.path(data_path,  "meso_norm.rds"))){
-  meso_norm <- champ.norm(beta=meso_beta %>% column_to_rownames("barcode"),
-                      arraytype="EPIC",
-                      cores=25)
-  saveRDS(meso_norm, file.path(data_path, "meso_norm.rds"))
-}else{
-  meso_norm <- readRDS(file.path(data_path,  "meso_norm.rds"))
-}
-```
-
-
-
-## All-sample pre-processing, normalization, and computation of significant differences
-
-### Data pre-processing and normalization
-
-Data corresponding to all samples are selected and normalized using ChAMP.
-
-```{r ChAMP_preprocessing_and_normalization_all_days, results=F  }
-# Sample selection
-{
-  all_days_sample_vector <- metadata_df %>% filter(day == 0) %>% pull(sample_reference)
-  
-  
-  unique(metadata_df$)
-  
-  d0_metadata <- metadata_df %>%
-    filter(day == '0') %>% 
-    mutate(diff_process = "Pluripotent")
-  
-  d0_beta <- beta_df[,c("barcode", d0_sample_vector)]
-}
-
-
-
-# Normalization
-if(!file.exists(file.path(data_path,  "d0_norm.rds"))){
-  d0_norm <- champ.norm(beta=d0_beta %>% column_to_rownames("barcode"),
-                      arraytype="EPIC",
-                      cores=16)
-  
-  saveRDS(d0_norm, file.path(data_path, "d0_norm.rds"))
-  
-}else{
-  d0_norm <- readRDS(file.path(data_path,  "d0_norm.rds"))
-}
-
-
-
-```
-
-
-
-
-
-
-
-```{r}
-knitr::knit_exit()
-```
-
-
-
-
 ### Identification of differentially methylated probes (DMPs)
+
+Differentially methylated probes (DMPs) are identified at P-value (adjusted for multiple hypotheses) < 0.05 for all possible contrasts (either any two cell lines or any two different pairwise combinations of day post-differentiation and cell line). Note that sample groups with less than 2 samples were discarded. 
+
+```{r ChAMP_DMPs, results=F  }
+groups <- c("D0","Endo","Ecto","Meso")[2]
+for (g in seq_along(groups) ) {
+  norm_g <- eval(parse(text = paste0("norm_",groups[g]) ))
+  metadata_g <- eval(parse(text = paste0("metadata_",groups[g]) ))
+  if(!file.exists(file.path(data_path,  paste0("DMRs_",groups[g],".rds") ))) {
+    if (groups[g]=="D0") {
+      DMRs_g <- champ.DMP(beta = norm_g,pheno=  metadata_g$cell_line , adjPVal = 0.05,arraytype = "EPIC")
+    } else {
+      metadata_g <- within(metadata_g,group<-paste0("D",day,"_x_",cell_line))
+      metadata_g <- subset(metadata_g,! group %in% names(table(metadata_g$group))[table(metadata_g$group)<2])
+      norm_g <- norm_g[,colnames(norm_g)[colnames(norm_g) %in% metadata_g$sample_reference]]
+      DMRs_g <- champ.DMP(beta = norm_g,pheno=  metadata_g$group , adjPVal = 0.05,arraytype = "EPIC")
+    }
+    saveRDS(DMRs_g, file.path(data_path, paste0("DMRs_",groups[g],".rds")  ))
+  } else {
+    DMRs_g <- readRDS(file.path(data_path,  paste0("DMRs_",groups[g],".rds")  ))
+  }
+  assign(paste0("DMRs_",groups[g]) ,DMRs_g)
+}
+rm(g,groups,norm_g,metadata_g)
+```
+
+
 
 ```{r, warning=FALSE, message=FALSE, cache=TRUE}
 
@@ -355,6 +229,17 @@ if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
 
 
 ```
+
+
+
+
+
+
+```{r}
+knitr::knit_exit()
+```
+
+
 
 
 
