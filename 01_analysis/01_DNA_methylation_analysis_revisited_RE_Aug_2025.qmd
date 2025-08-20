@@ -119,16 +119,16 @@ for (g in seq_along(groups) ) {
 rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
 ```
 
-### Identification of differentially methylated probes (DMPs)
+## Identification of differentially methylated probes (DMPs)
 
 Differentially methylated probes (DMPs) are identified at P-value (adjusted for multiple hypotheses) < 0.05 for all possible contrasts (either any two cell lines or any two different pairwise combinations of day post-differentiation and cell line). Note that sample groups with less than 2 samples were discarded. 
 
 ```{r ChAMP_DMPs, results=F  }
-groups <- c("D0","Endo","Ecto","Meso")[2]
+groups <- c("D0","Endo","Ecto","Meso")
 for (g in seq_along(groups) ) {
   norm_g <- eval(parse(text = paste0("norm_",groups[g]) ))
   metadata_g <- eval(parse(text = paste0("metadata_",groups[g]) ))
-  if(!file.exists(file.path(data_path,  paste0("DMRs_",groups[g],".rds") ))) {
+  if(!file.exists(file.path(data_path,  paste0("DMPs_",groups[g],".rds") ))) {
     if (groups[g]=="D0") {
       DMRs_g <- champ.DMP(beta = norm_g,pheno=  metadata_g$cell_line , adjPVal = 0.05,arraytype = "EPIC")
     } else {
@@ -137,106 +137,53 @@ for (g in seq_along(groups) ) {
       norm_g <- norm_g[,colnames(norm_g)[colnames(norm_g) %in% metadata_g$sample_reference]]
       DMRs_g <- champ.DMP(beta = norm_g,pheno=  metadata_g$group , adjPVal = 0.05,arraytype = "EPIC")
     }
+    saveRDS(DMRs_g, file.path(data_path, paste0("DMPs_",groups[g],".rds")  ))
+  } else {
+    DMRs_g <- readRDS(file.path(data_path,  paste0("DMPs_",groups[g],".rds")  ))
+  }
+  assign(paste0("DMPs_",groups[g]) ,DMRs_g)
+  gc()
+}
+rm(g,groups,norm_g,metadata_g,DMRs_g)
+```
+
+
+
+
+
+```{r ChAMP_DMRs, results=F  }
+groups <- c("D0","Endo","Ecto","Meso")
+for (g in seq_along(groups) ) {
+  norm_g <- eval(parse(text = paste0("norm_",groups[g]) ))
+  metadata_g <- eval(parse(text = paste0("metadata_",groups[g]) ))
+  if(!file.exists(file.path(data_path,  paste0("DMRs_",groups[g],".rds") ))) {
+    if (groups[g]=="D0") {
+      comparisons <- combn(unique(metadata_g$cell_line), 2, simplify = FALSE)
+      DMRs_g <- list()
+      for (c in seq_along(comparisons)) {
+        DMRs_g[[c]] <- champ.DMR(beta = norm_g,pheno=metadata_g$cell_line,compare.group=comparisons[[c]], adjPvalDmr = 0.05,arraytype = "EPIC", method = "Bumphunter")
+      }
+      names(DMRs_g) <- unlist(lapply(comparisons, function(x) paste(x, collapse = "-") )) 
+      rm(c,comparisons)
+    } else {
+      metadata_g <- within(metadata_g,group<-paste0("D",day,"_x_",cell_line))
+      metadata_g <- subset(metadata_g,! group %in% names(table(metadata_g$group))[table(metadata_g$group)<2])
+      norm_g <- norm_g[,colnames(norm_g)[colnames(norm_g) %in% metadata_g$sample_reference]]
+      comparisons <- combn(unique(metadata_g$group), 2, simplify = FALSE)
+      DMRs_g <- list()
+      for (c in seq_along(comparisons)) {
+        DMRs_g[[c]] <- champ.DMR(beta = norm_g,pheno=metadata_g$group,compare.group=comparisons[[c]], adjPvalDmr = 0.05,arraytype = "EPIC", method = "Bumphunter")
+      }
+      names(DMRs_g) <- unlist(lapply(comparisons, function(x) paste(x, collapse = "-") )) 
+      rm(c,comparisons)
+    }
     saveRDS(DMRs_g, file.path(data_path, paste0("DMRs_",groups[g],".rds")  ))
   } else {
     DMRs_g <- readRDS(file.path(data_path,  paste0("DMRs_",groups[g],".rds")  ))
   }
   assign(paste0("DMRs_",groups[g]) ,DMRs_g)
 }
-rm(g,groups,norm_g,metadata_g)
-```
-
-
-
-```{r, warning=FALSE, message=FALSE, cache=TRUE}
-
-
-# ---- ChAMP DMP analysis ----
-# Pairwise factorial 
-if(!file.exists(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))){
-  d0_DMP <- champ.DMP(beta = d0_norm,
-                      pheno= d0_metadata$cell_line)
-
-  saveRDS(d0_DMP, file.path(data_path, "ChAMP_output", "d0_DMP.rds"))
-  
-}else{
-  d0_DMP <- readRDS(file.path(data_path, "ChAMP_output", "d0_DMP.rds"))
-}
-
-# One vs. all approach
-if (!file.exists(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))) {
-  cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
-  
-  dmp_result <- list()
-  
-  for (target in cell_lines) {
-    message("Running DMP analysis: ", target, " vs all other lines...")
-    
-    pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "others")
-    pheno_binary <- factor(pheno_binary, levels = c("others", target))
-    
-    
-    # Run DMP analysis
-    dmp_result_iteration <- champ.DMP(
-      beta = d0_norm,
-      pheno = pheno_binary,
-      adjPVal = 0.05,
-      compare.group = c("others", target)
-    )
-    
-    dmp_result[[target]] <- dmp_result_iteration
-  }
-  
-  # Weird factoring with CL01 - manually change the logFC and deltabeta (same thing)
-  dmp_result$CL01$CL01_to_others$logFC = dmp_result$CL01$CL01_to_others$logFC*-1 
-  dmp_result$CL01$CL01_to_others$deltaBeta = dmp_result$CL01$CL01_to_others$deltaBeta*-1
-  
-  # Save the DMP results
-  saveRDS(dmp_result, file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
-
-} else {
-  dmp_result <- readRDS(file.path(data_path, "ChAMP_output", "dmp_one_vs_all.rds"))
-}
- 
-
-# ---- ChAMP DMR analysis ----
-# Run ChAMP DMR analysis - one vs. all
-if(!file.exists(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))){
-  cell_lines <- c("RCiB10", "CL01", "L01", "QH01")
-  
-  dmr_result <- list()
-  
-  for (target in cell_lines) {
-    pheno_binary <- ifelse(d0_metadata$cell_line == target, target, "All_Other_Lines")
-    pheno_binary <- factor(pheno_binary, levels = c(target, "All_Other_Lines"))
-    
-    dmr_result <- champ.DMR(
-      beta = d0_norm,
-      pheno = pheno_binary,
-      method = "Bumphunter",
-      arraytype = "EPIC"
-    )
-    
-    result_name <- paste0(target, "_vs_All_Other_Lines")
-    dmr_result[[result_name]] <- dmr_result
-  }
-  
-  saveRDS(dmr_result, file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
-
-}else{
-  dmr_result <- readRDS(file.path(data_path, "ChAMP_output", "dmr_one_vs_all.rds"))
-}
-
-
-```
-
-
-
-
-
-
-```{r}
-knitr::knit_exit()
+rm(g,groups,norm_g,metadata_g,DMRs_g)
 ```
 
 
@@ -245,16 +192,23 @@ knitr::knit_exit()
 
 
 
-## Save workspace and transfer to AWS S3
 
-The workspace is uploaded to AWS S3 (S3 URI address: [s3://gd-multiomics-data-integration/DESeq2_statistical_modelling/]{custom-style="NormalTok"})
+
+
+## Relevant files capturing results are transferred to AWS S3
+
+Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/]{custom-style="NormalTok"})
 
 ```{r transfer}
-save.image("01_data_and_metadata_gathering.RData") 
-
-# For DESeq2
-put_object(file = "01_data_and_metadata_gathering.qmd", object="DESeq2_statistical_modelling/01_data_and_metadata_gathering.qmd", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
-put_object(file = "01_data_and_metadata_gathering.RData", object="DESeq2_statistical_modelling/01_data_and_metadata_gathering.RData", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
+files <- list.files(data_path)
+files <- files[grepl("rds$",files)]
+for (f in seq_along(files)) {
+  file_f <- files[f]
+  put_object(file = file_f, 
+           object=paste0("EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/",file_f), 
+           bucket = "s3://cira-raw/",region = "eu-west-2")
+}
+rm(files,f,file_f)
 ```
 
 ```{r}
@@ -276,82 +230,4 @@ knitr::knit_exit()
 
 
 
-
-
-
-## Code below this section was not performed
-
-Code below this section was not performed.
-
-## Filter genes with low counts (count_filter = 5 )
-
-```{r filter_low_count_genes}
-count_filter = 5 
-  
-smallestGroupSize <- 2
-keep <- rowSums(counts(dds) >= count_filter) >= smallestGroupSize
-dds <- dds[keep,]
-print(dds)
-rm(smallestGroupSize,keep)
-  
-print("Number of genes assayed (after filtering out low-count genes):")
-print(nrow(dds))
-counts <- counts[rownames(dds),]
-
-```
-
-## Normalization
-
-```{r normcounts}
-dds <- estimateSizeFactors(dds)
-normcounts <- counts(dds, normalized=TRUE)
-```
-
-## Save files for downstream analyses by other approaches
-
-```{r transfer_files}
-# For other approaches
-{
-  temp <- counts[,grepl("_nucRNA",colnames(counts))]
-  colnames(temp) <- gsub("_nucRNA","",colnames(temp))
-  write.csv(temp,"temp.csv")
-  put_object(file = "temp.csv", object="Data_and_metadata/Ambr250_runs_1_and_2/Nuclear_RNA-seq/Raw_count_Ensembl.csv", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
-  unlink("temp.csv")
-
-  temp <- counts[,grepl("_totRNA",colnames(counts))]
-  colnames(temp) <- gsub("_totRNA","",colnames(temp))
-  write.csv(temp,"temp.csv")
-  put_object(file = "temp.csv", object="Data_and_metadata/Ambr250_runs_1_and_2/Total_RNA-seq/Raw_count_Ensembl.csv", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
-  unlink("temp.csv")
-
-  temp <- counts[,grepl("_RPF",colnames(counts))]
-  colnames(temp) <- gsub("_RPF","",colnames(temp))
-  write.csv(temp,"temp.csv")
-  put_object(file = "temp.csv", object="Data_and_metadata/Ambr250_runs_1_and_2/Ribo-seq/Raw_count_Ensembl.csv", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
-  unlink("temp.csv")
-
-  temp <- normcounts[,grepl("_nucRNA",colnames(normcounts))]
-  colnames(temp) <- gsub("_nucRNA","",colnames(temp))
-  write.csv(temp,"temp.csv")
-  put_object(file = "temp.csv", object="Data_and_metadata/Ambr250_runs_1_and_2/Nuclear_RNA-seq/Normalized_count_Ensembl.csv", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
-  unlink("temp.csv")
-
-  temp <- normcounts[,grepl("_totRNA",colnames(normcounts))]
-  colnames(temp) <- gsub("_totRNA","",colnames(temp))
-  write.csv(temp,"temp.csv")
-  put_object(file = "temp.csv", object="Data_and_metadata/Ambr250_runs_1_and_2/Total_RNA-seq/Normalized_count_Ensembl.csv", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
-  unlink("temp.csv")
-
-  temp <- normcounts[,grepl("_RPF",colnames(normcounts))]
-  colnames(temp) <- gsub("_RPF","",colnames(temp))
-  write.csv(temp,"temp.csv")
-  put_object(file = "temp.csv", object="Data_and_metadata/Ambr250_runs_1_and_2/Ribo-seq/Normalized_count_Ensembl.csv", bucket = "s3://gd-multiomics-data-integration/",region = "eu-west-2")
-  unlink("temp.csv")
-  
-  rm(temp)
-  
-}
-
-
-```
 
