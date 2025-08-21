@@ -1,5 +1,5 @@
 ---
-title: "CiRA: DNA methylation analysis revisited, August 2025"
+title: "Data normalization and identification of differentially methylated probes and regions"
 author: "Ruben Esse"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 format:

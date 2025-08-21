@@ -1,0 +1,91 @@
+---
+title: "High-level overview of DMPs, associated annotations, and overlap analyses"
+author: "Ruben Esse"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+format:
+#  html:
+#    toc: true
+#    number-sections: true
+#    embed-resources: true
+#    theme:
+#      - cerulean
+  docx:
+    number-sections: true
+    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+crossref:
+  fig-title: 'Figure'
+  fig-labels: arabic
+  title-delim: "."
+execute:
+  freeze: auto
+
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, eval = TRUE, warning = FALSE, message=FALSE, error=FALSE,fig.width=4.5, fig.height=3,comment = '')
+knitr::opts_knit$set(root.dir = getwd() )
+
+```
+
+## R packages and system
+
+The following R packages are loaded:
+
+```{r packages, echo = TRUE  }
+library(ChAMP) 
+library(ggplot2)
+
+```
+
+System information:
+
+```{r session_info}
+sessionInfo()
+```
+
+## R objects corresponding to DMRs are loaded
+
+```{r data, results=F  }
+genomic_locations <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19) %>%
+  as.data.frame() %>%
+  rownames_to_column("probe") %>%
+  select(probe, chr, pos) %>%
+  as_tibble() 
+```
+
+## Relevant files capturing results are transferred to AWS S3
+
+Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/]{custom-style="NormalTok"})
+
+```{r transfer}
+files <- list.files(data_path)
+files <- files[grepl("rds$",files)]
+for (f in seq_along(files)) {
+  file_f <- files[f]
+  put_object(file = file_f, 
+           object=paste0("EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/",file_f), 
+           bucket = "s3://cira-raw/",region = "eu-west-2")
+}
+rm(files,f,file_f)
+```
+
+```{r}
+knitr::knit_exit()
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
