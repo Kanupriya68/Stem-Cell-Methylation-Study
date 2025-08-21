@@ -1,0 +1,3 @@
+# Introduction
+
+This document captures the analysis that was done to analyze the DNA methylation data for the CiRA project. Data pre-processing, e.g. generation of initial ChAMP object, is captured elsewhere.

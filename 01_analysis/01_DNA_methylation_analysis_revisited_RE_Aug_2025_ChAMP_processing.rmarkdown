@@ -27,9 +27,11 @@ knitr::opts_knit$set(root.dir = getwd() )
 
 ```
 
+
 ## R packages and system
 
 The following R packages are loaded:
+
 
 ```{r packages, echo = TRUE  }
 library(ChAMP) 
@@ -46,15 +48,19 @@ library(ggpubr)
 library(aws.s3)
 ```
 
+
 System information:
+
 
 ```{r session_info}
 sessionInfo()
 ```
 
+
 ## Data load and initialization
 
 An R object generated previously is downloaded from AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/champ_output/champ_load_full.rds]{custom-style="NormalTok"} and loaded into the environment. 
+
 
 ```{r data, results=F  }
 # Setup path
@@ -74,15 +80,17 @@ metadata_df <- champ_load_full$pd %>% as_tibble() %>% dplyr::rename("row" = X) %
 beta_df <- champ_load_full$beta %>% as.data.frame() %>% rownames_to_column("barcode") %>% as_tibble()
 ```
 
+
 ## Data pre-processing and normalization
 
-The following data groups were created in order to segregate analyses depending on the questions to address:
+The following data groups are created in order to segregate analyses depending on the questions to address:
 * Day 0 samples
 * Ectoderm differentiation samples
 * Endoderm differentiation samples
 * Mesoderm differentiation samples
 
-These groups were created by subsetting the full data. Then, for each subset, normalization was done using ChAMP.
+These groups are created by subsetting the full data. Then, for each subset, normalization is done using ChAMP.
+
 
 ```{r ChAMP_preprocessing_and_normalization, results=F  }
 # Repeats are removed
@@ -119,9 +127,11 @@ for (g in seq_along(groups) ) {
 rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
 ```
 
+
 ## Identification of differentially methylated probes (DMPs)
 
-Differentially methylated probes (DMPs) are identified at P-value (adjusted for multiple hypotheses) < 0.05 for all possible contrasts (either any two cell lines or any two different pairwise combinations of day post-differentiation and cell line). Note that sample groups with less than 2 samples were discarded. 
+Differentially methylated probes (DMPs) are identified at a P-value (adjusted for multiple hypotheses) < 0.05 for all possible contrasts (either between any two cell lines or any two different combinations of day post-differentiation and cell line). Note that sample groups with less than 2 samples are discarded. 
+
 
 ```{r ChAMP_DMPs, results=F  }
 groups <- c("D0","Endo","Ecto","Meso")
@@ -148,7 +158,7 @@ rm(g,groups,norm_g,metadata_g,DMRs_g)
 ```
 
 
-
+Similarly, differentially methylated regions (DMRs) are identified. 
 
 
 ```{r ChAMP_DMRs, results=F  }
@@ -187,26 +197,20 @@ rm(g,groups,norm_g,metadata_g,DMRs_g)
 ```
 
 
-
-
-
-
-
-
-
-
 ## Relevant files capturing results are transferred to AWS S3
 
-Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/]{custom-style="NormalTok"})
+Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_processing/]{custom-style="NormalTok"})
+
 
 ```{r transfer}
 files <- list.files(data_path)
 files <- files[grepl("rds$",files)]
+files <- files[!grepl("champ_load_full",files)]
 for (f in seq_along(files)) {
   file_f <- files[f]
-  put_object(file = file_f, 
-           object=paste0("EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/",file_f), 
-           bucket = "s3://cira-raw/",region = "eu-west-2")
+  put_object(file = file.path(data_path,file_f) , 
+           object=paste0("EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_processing/",file_f), 
+           bucket = "s3://cira-raw/",region = "eu-west-2",multipart=TRUE)
 }
 rm(files,f,file_f)
 ```
@@ -214,20 +218,4 @@ rm(files,f,file_f)
 ```{r}
 knitr::knit_exit()
 ```
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
