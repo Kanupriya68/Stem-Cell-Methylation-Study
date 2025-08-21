@@ -34,6 +34,19 @@ The following R packages are loaded:
 ```{r packages, echo = TRUE  }
 library(ChAMP) 
 library(ggplot2)
+library(aws.s3)
+#library(IlluminaHumanMethylationEPICmanifest)
+#library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+library(dplyr)
+library(tidyverse)
+library(ENmix)
+library(GeneOverlap)
+library(eulerr)
+library(ggpubr)
+library(gridExtra)
+library(grid)
+library(UpSetR)
+library(ComplexUpset)
 
 ```
 
@@ -45,29 +58,78 @@ sessionInfo()
 
 ## R objects corresponding to DMRs are loaded
 
+Objects generated before by using ChAMP are loaded into environment. 
+
 ```{r data, results=F  }
-genomic_locations <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19) %>%
-  as.data.frame() %>%
-  rownames_to_column("probe") %>%
-  select(probe, chr, pos) %>%
-  as_tibble() 
-```
+# Setup path
+data_path <- file.path(getwd(), "..", "00_env_prep")
 
-## Relevant files capturing results are transferred to AWS S3
-
-Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/]{custom-style="NormalTok"})
-
-```{r transfer}
+# Objects loaded
 files <- list.files(data_path)
 files <- files[grepl("rds$",files)]
+files <- files[!grepl("load_full",files)]
+files <- files[!grepl("DMRs",files)]
 for (f in seq_along(files)) {
-  file_f <- files[f]
-  put_object(file = file_f, 
-           object=paste0("EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_results/",file_f), 
-           bucket = "s3://cira-raw/",region = "eu-west-2")
+  message(paste0("Loading ",files[f]) )
+  assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )
 }
-rm(files,f,file_f)
+rm(files,f)
 ```
+
+## Overlaps 
+
+The following UpSet plot shown overlaps of DMPs between different pairwise contrasts for baseline (i.e., only Day 0).
+
+```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 }
+#| label: fig-venn_day_0
+#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified across pairwise cell line comparisons performed for Day 0 data (i.e., baseline differences between cell lines). The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison (or total assayed probes)."
+#| fig-align: left
+
+plot_euler <- function(list_of_vectors,names,cex_reference=0.8,title=NULL,legend=F,shape= "ellipse",colors="default",title_size=10) {
+  names(list_of_vectors) <- names
+  euler <- euler( list_of_vectors,shape = shape)
+  if (length(colors) == 1 ) {
+    plot <- plot(euler, quantities = list(cex = cex_reference/1.5),labels = list(cex = cex_reference),lty = 1:3  )
+  } else {
+    plot <- plot(euler, quantities = list(cex = cex_reference/1.5),labels = list(cex = cex_reference),lty = 1:3 ,fills = colors  )
+  }
+  if (legend==T) {
+    if (length(colors) == 1) {
+      plot <- plot(euler, quantities = list(cex = cex_reference/1.5), labels = F,legend = list(side = "right",cex = cex_reference/1.5 , vgap = 0 )  )
+    } else {
+      plot <- plot(euler, quantities = list(cex = cex_reference/1.5), labels = F,legend = list(side = "right",cex = cex_reference/1.5 , vgap = 0),fills = colors   )
+    }
+  }
+  grid.arrange(grobs = list(plot), top =  textGrob(title, gp = gpar(fontsize = title_size,fontface = "bold"))  )
+}
+
+
+DMP_list <- list()
+for (i in seq_along(DMPs_D0)) {
+  DMP_list[[i]] <- rownames(DMPs_D0[[i]]) 
+}
+names(DMP_list) <- names(DMPs_D0)
+rm(i)
+DMP_list[[length(DMPs_D0)+1]] <- beta_values_data_frame$barcode
+names(DMP_list)[length(DMP_list)] <- "Assayed"
+names(DMP_list) <- gsub("_to_"," vs ",names(DMP_list) )
+
+#plot_euler(DMP_list,names(DMP_list),legend=T) # not performed, too complex
+
+upset(fromList(DMP_list),
+      nsets = length(DMP_list), # Number of sets to display on the x-axis
+      nintersects = NA, # Display all intersections (or specify a number)
+      mainbar.y.label = "Intersection size", # Label for the main bar plot
+      sets.x.label = "Set size", # Adjust text sizes
+      show.numbers = "no"
+)
+```
+
+
+
+
+
+
 
 ```{r}
 knitr::knit_exit()
@@ -76,6 +138,78 @@ knitr::knit_exit()
 
 
 
+
+
+
+## Annotations
+
+```{r annotations_pie_plot, results=F  }
+# Download manifest file
+if (!"infinium-methylationepic-v-1-0-b5-manifest-file.csv" %in% list.files(data_path)) {
+  save_object(object="EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/infinium-methylationepic-v-1-0-b5-manifest-file.csv",  file = file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"), bucket = "s3://cira-raw/" ,region = "eu-west-2")
+}
+
+# Load data
+probe_info_from_manifest_file <- readmanifest(file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"))$assay
+
+
+
+
+
+annotations <- as.data.frame(colnames(manifest$assay))
+temp <- manifest$assay
+
+BiocManager::install("ENmix")
+
+
+
+
+genomic_locations <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19) %>%
+  as.data.frame()
+
+unique(genomic_locations$OpenChromatin_NAME)
+
+
+
+%>%
+  rownames_to_column("probe") %>%
+  select(probe, chr, pos) %>%
+  as_tibble()
+
+gc()
+
+all(beta_values_data_frame$barcode %in% genomic_locations$probe  )
+
+
+
+probe_names <- getManifest(IlluminaHumanMethylationEPICmanifest)
+getProbeInfo(probe_names)
+probe_names@annotation
+
+
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+data(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+probe_ids <- rownames(anno)
+anno[c("chr", "pos", "strand")] 
+
+
+getManifestInfo(probe_names)
+show(IlluminaHumanMethylationEPICmanifest)
+
+
+show(IlluminaHumanMethylation450kmanifest)
+# Install the manifest and annotation packages from GitHub
+# (replace with the correct package names and owners if different)
+install.packages("devtools") # if not already installed
+library(devtools)
+install_github("achilleasNP/IlluminaHumanMethylationEPICmanifest") # manifest based on 1.0 B5
+install_github("achilleasNP/IlluminaHumanMethylationEPICanno.ilm10b5.hg38") # Annotation using Build 38
+
+
+
+```
 
 
 

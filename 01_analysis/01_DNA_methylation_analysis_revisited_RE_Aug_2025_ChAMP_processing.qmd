@@ -72,6 +72,8 @@ champ_load_full <- readRDS(file.path(data_path, "champ_load_full.rds"))
 metadata_df <- champ_load_full$pd %>% as_tibble() %>% dplyr::rename("row" = X) %>% 
   mutate(sample_name = paste0(cell_line, "_", tolower(diff_process), "_d", day))
 beta_df <- champ_load_full$beta %>% as.data.frame() %>% rownames_to_column("barcode") %>% as_tibble()
+saveRDS(beta_df, file.path(data_path, paste0("beta_values_data_frame",".rds")  ))
+saveRDS(metadata_df, file.path(data_path, paste0("metadata_data_frame",".rds")  ))
 ```
 
 ## Data pre-processing and normalization
@@ -90,6 +92,7 @@ metadata_df_clean <- subset(metadata_df,Sample_Name!="SCED1690b")
 metadata_df_clean$sample_reference[metadata_df_clean$sample_reference == "SCED1690"] <- "SCED1690a"
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1896r")
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1874r")
+saveRDS(metadata_df_clean, file.path(data_path, paste0("metadata_no_technical_reps_data_frame",".rds")  ))
 
 # Creation of objects
 groups <- c("D0","Endo","Ecto","Meso")
