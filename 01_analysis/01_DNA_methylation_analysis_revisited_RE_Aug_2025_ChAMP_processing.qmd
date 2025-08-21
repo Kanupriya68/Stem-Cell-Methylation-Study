@@ -195,6 +195,7 @@ Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_me
 files <- list.files(data_path)
 files <- files[grepl("rds$",files)]
 files <- files[!grepl("champ_load_full",files)]
+files <- files[!grepl("_filtered",files)]
 for (f in seq_along(files)) {
   file_f <- files[f]
   put_object(file = file.path(data_path,file_f) , 
