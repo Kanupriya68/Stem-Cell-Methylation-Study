@@ -123,7 +123,7 @@ rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
 
 PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. 
 
-```{r, PCA, results=F ,dpi=600,out.width="100%",fig.width=3.2,fig.height=6.6}
+```{r, PCA, results=F ,dpi=600,out.width="100%",fig.width=4.2,fig.height=6.6}
 #| label: fig-PCA
 #| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes."
 #| fig-align: left
@@ -141,7 +141,7 @@ for (g in seq_along(groups)) {
   PCA_plots[[g]] <- ggplot(pca_scores, aes(x = PC1, y = PC2)) +
     geom_point(stroke = 0.5,size=0.9,aes(color=`Cell line`,shape=`Time (days)`)) + 
     scale_shape(solid = F) +
-    scale_shape_manual(values=c(1,2,3,4,5,6,7)) + theme_bw(base_size = 7.5)  +
+    scale_shape_manual(values=c(1,2,3,4,5,6,7)) + theme_bw(base_size = 8.5)  +
     theme(legend.position = "right",plot.title = element_text(hjust = 0.5),legend.spacing.y = unit(0.02, 'pt'),
           legend.key.size = unit(0.4,"pt"), 
           panel.grid.major = element_blank(), panel.grid.minor = element_blank()) + 

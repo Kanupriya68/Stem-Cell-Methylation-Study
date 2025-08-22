@@ -1,0 +1,207 @@
+---
+title: "Frequency distribution of DMPs with regards to genomic annotations"
+author: "Ruben Esse"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+format:
+  docx:
+    number-sections: true
+    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+crossref:
+  fig-title: 'Figure'
+  fig-labels: arabic
+  title-delim: "."
+execute:
+  freeze: auto
+
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, eval = TRUE, warning = FALSE, message=FALSE, error=FALSE,fig.width=4.5, fig.height=3,comment = '')
+knitr::opts_knit$set(root.dir = getwd() )
+
+```
+
+## R packages
+
+The following R packages are loaded:
+
+```{r packages, echo = TRUE  }
+library(ChAMP) 
+library(ChAMPdata)
+library(ggplot2)
+library(aws.s3)
+library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+library(dplyr)
+library(tidyverse)
+library(ENmix)
+library(GeneOverlap)
+library(eulerr)
+library(ggpubr)
+library(gridExtra)
+library(grid)
+library(UpSetR)
+```
+
+```{r session_info, eval=FALSE}
+#System information: (move to title if to show system info)
+sessionInfo()
+```
+
+## R objects corresponding to DMRs are loaded
+
+Objects generated before by using ChAMP are loaded into environment. 
+
+```{r data, results=F ,message=T }
+# Setup path
+data_path <- file.path(getwd(), "..", "00_env_prep")
+
+# Objects loaded
+files <- list.files(data_path)
+files <- files[grepl("rds$",files)]
+files <- files[!grepl("load_full",files)]
+files <- files[!grepl("DMRs",files)]
+files <- files[!grepl("DMPs_Endo.rds",files)]
+files <- files[!grepl("DMPs_Meso.rds",files)]
+files <- files[!grepl("DMPs_Ecto.rds",files)]
+for (f in seq_along(files)) {
+  message(paste0("Loading ",files[f]," ...") )
+  assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )
+}
+rm(files,f)
+```
+
+
+## Annotations
+
+```{r annotations_load, results=F  }
+# Download manifest file
+if (!"infinium-methylationepic-v-1-0-b5-manifest-file.csv" %in% list.files(data_path)) {
+  save_object(object="EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/infinium-methylationepic-v-1-0-b5-manifest-file.csv",  file = file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"), bucket = "s3://cira-raw/" ,region = "eu-west-2")
+}
+
+# Load data
+probe_info_from_manifest_file <- readmanifest(file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"))$assay
+probe_info_from_manifest_file <- probe_info_from_manifest_file[probe_info_from_manifest_file$Name %in% beta_values_data_frame$barcode,]
+```
+
+```{r annotations_pie_plot, results=F  }
+DMP_annotations <- data.frame(Probe=NA,Annotation=NA)
+DMP_objects <- ls(pattern = "DMPs")
+for (i in seq_along(DMP_objects)) {
+  DMP_i <- eval(parse(text = DMP_objects[i]))
+  if (DMP_objects[i]=="DMPs_D0" ) {
+    for (l in seq_along(DMP_i) ) {
+      DMP_i[[l]] <- within(DMP_i[[l]],Probe<-rownames(DMP_i[[l]]))
+      DMP_i[[l]] <- DMP_i[[l]][,c("Probe","feature")]
+      colnames(DMP_i[[l]])[2] <- "Annotation"
+      DMP_annotations <- rbind(DMP_annotations,DMP_i[[l]])
+    }
+  } else {
+    for (l in seq_along(DMP_i) ) {
+      for (m in seq_along(DMP_i[[l]]) ) {
+        DMP_j <- DMP_i[[l]][[m]]
+        DMP_j <- within(DMP_j,Probe<-rownames(DMP_j))
+        DMP_j <- DMP_j[,c("Probe","feature")]
+        colnames(DMP_j)[2] <- "Annotation"
+        DMP_annotations <- rbind(DMP_annotations,DMP_j)
+    }
+    }
+  }
+}
+DMP_annotations <- unique(DMP_annotations)
+DMP_annotations <- DMP_annotations[complete.cases(DMP_annotations), ]
+rm(i,l,m)
+
+
+
+DMPs_D0$
+
+rm(objects)
+DMP_obj <- DMPs_Ecto_filtered$`QH01 vs CL01`$D0_x_CL01_to_D3_x_QH01
+
+
+gc()
+annotations <- as.data.frame(colnames(manifest$assay))
+temp <- manifest$assay
+
+BiocManager::install("ENmix")
+
+
+
+
+genomic_locations <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19) %>%
+  as.data.frame()
+
+unique(genomic_locations$OpenChromatin_NAME)
+
+
+
+%>%
+  rownames_to_column("probe") %>%
+  select(probe, chr, pos) %>%
+  as_tibble()
+
+gc()
+
+all(beta_values_data_frame$barcode %in% genomic_locations$probe  )
+
+
+data(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+anno
+
+probeannotationsprobe_names <- getManifest(IlluminaHumanMethylationEPICmanifest)
+getProbeInfo(probe_names)
+probe_names@annotation
+
+
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+data(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+probe_ids <- rownames(anno)
+anno[c("chr", "pos", "strand")] 
+
+
+getManifestInfo(probe_names)
+show(IlluminaHumanMethylationEPICmanifest)
+
+
+anno[rownames(DMPs_D0$CL01_to_L01) ,]
+
+temp <- DMPs_D0$CL01_to_L01
+
+show(IlluminaHumanMethylation450kmanifest)
+# Install the manifest and annotation packages from GitHub
+# (replace with the correct package names and owners if different)
+install.packages("devtools") # if not already installed
+library(devtools)
+install_github("achilleasNP/IlluminaHumanMethylationEPICmanifest") # manifest based on 1.0 B5
+install_github("achilleasNP/IlluminaHumanMethylationEPICanno.ilm10b5.hg38") # Annotation using Build 38
+
+
+
+```
+
+
+
+
+```{r}
+knitr::knit_exit()
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
