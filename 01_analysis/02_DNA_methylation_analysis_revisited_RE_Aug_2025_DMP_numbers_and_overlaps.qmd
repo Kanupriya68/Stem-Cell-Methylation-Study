@@ -289,10 +289,6 @@ for (f in seq_along(files)) {
 rm(files,f,file_f)
 ```
 
-
-
-
-
 ```{r}
 knitr::knit_exit()
 ```
@@ -303,7 +299,7 @@ knitr::knit_exit()
 
 
 
-## Annotations
+## Annotations (not performed from this point, will be for next script)
 
 ```{r annotations_pie_plot, results=F  }
 # Download manifest file
