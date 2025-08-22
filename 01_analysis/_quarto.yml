@@ -15,7 +15,7 @@ format:
     toc: true
     number-sections: true
     linestyles: false
-    highlight-style: monokai
+    highlight-style: arrow
     reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
     output-file: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report.docx
     date-format: "MMMM D, YYYY"

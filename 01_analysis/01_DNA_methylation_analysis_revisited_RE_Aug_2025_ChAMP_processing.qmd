@@ -3,12 +3,6 @@ title: "Data normalization and identification of differentially methylated probe
 author: "Ruben Esse"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 format:
-#  html:
-#    toc: true
-#    number-sections: true
-#    embed-resources: true
-#    theme:
-#      - cerulean
   docx:
     number-sections: true
     reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
@@ -27,7 +21,7 @@ knitr::opts_knit$set(root.dir = getwd() )
 
 ```
 
-## R packages and system
+## R packages 
 
 The following R packages are loaded:
 
@@ -46,9 +40,8 @@ library(ggpubr)
 library(aws.s3)
 ```
 
-System information:
-
-```{r session_info}
+```{r session_info, eval=FALSE}
+#System information: (move to title if to show system info)
 sessionInfo()
 ```
 
@@ -79,10 +72,14 @@ saveRDS(metadata_df, file.path(data_path, paste0("metadata_data_frame",".rds")  
 ## Data pre-processing and normalization
 
 The following data groups are created in order to segregate analyses depending on the questions to address:
-* Day 0 samples
-* Ectoderm differentiation samples
-* Endoderm differentiation samples
-* Mesoderm differentiation samples
+
+- Day 0 samples
+
+- Ectoderm differentiation samples
+
+- Endoderm differentiation samples
+
+- Mesoderm differentiation samples
 
 These groups are created by subsetting the full data. Then, for each subset, normalization is done using ChAMP.
 
@@ -120,6 +117,49 @@ for (g in seq_along(groups) ) {
   assign(paste0("norm_",groups[g]) ,norm_g)
 }
 rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
+```
+
+## Principal Component Analysis (PCA)
+
+PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. 
+
+```{r, PCA, results=F ,dpi=600,out.width="100%",fig.width=3.2,fig.height=6.6}
+#| label: fig-PCA
+#| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes."
+#| fig-align: left
+
+PCA_plots <- list()
+groups <- c("Endo","Ecto","Meso")
+for (g in seq_along(groups)) {
+  norm_data <- eval(parse(text = paste0("norm_",groups[g])))
+  pca_res <- prcomp(t(norm_data), center = TRUE, scale. = FALSE)
+  pca_scores <- as.data.frame(pca_res$x)
+  pca_scores$sample <- colnames(norm_data)
+  pca_scores <- dplyr::left_join(pca_scores,eval(parse(text = paste0("metadata_",groups[g]))) , by = c("sample" = "sample_reference"))
+  pca_scores$`Time (days)` <- paste0("D",pca_scores$day)
+  pca_scores$`Cell line` <- pca_scores$cell_line
+  PCA_plots[[g]] <- ggplot(pca_scores, aes(x = PC1, y = PC2)) +
+    geom_point(stroke = 0.5,size=0.9,aes(color=`Cell line`,shape=`Time (days)`)) + 
+    scale_shape(solid = F) +
+    scale_shape_manual(values=c(1,2,3,4,5,6,7)) + theme_bw(base_size = 7.5)  +
+    theme(legend.position = "right",plot.title = element_text(hjust = 0.5),legend.spacing.y = unit(0.02, 'pt'),
+          legend.key.size = unit(0.4,"pt"), 
+          panel.grid.major = element_blank(), panel.grid.minor = element_blank()) + 
+  scale_color_brewer("Cell line", palette = "Spectral") + scale_fill_brewer("Cell line", palette = "Spectral") + ggtitle(gsub("Endo","Endoderm",gsub("Ecto","Ectoderm",gsub("Meso","Mesoderm",groups[g])))) +
+  xlab(paste0("PC1 (", round(summary(pca_res)$importance[2, 1] * 100, 1), "%)")) +
+  ylab(paste0("PC2 (", round(summary(pca_res)$importance[2, 2] * 100, 1), "%)"))  + 
+    geom_polygon(data = pca_scores %>%
+    group_by(`Cell line`) %>% # Group by the variable you want hulls for
+    slice(chull(PC1, PC2)), aes(fill = `Cell line`, color = `Cell line`),
+                 alpha = 0.1, show.legend = FALSE)
+}
+rm(g,groups,norm_data,pca_res,pca_scores)
+
+ggarrange(plotlist = PCA_plots,labels="auto" ,common.legend = TRUE,legend="bottom",
+                            font.label = list(size = 8, face = "bold"),
+                            nrow = 3)
+rm(PCA_plots)
+
 ```
 
 ## Identification of differentially methylated probes (DMPs)
@@ -187,7 +227,11 @@ for (g in seq_along(groups) ) {
 rm(g,groups,norm_g,metadata_g,DMRs_g)
 ```
 
-## Relevant files capturing results are transferred to AWS S3
+```{r}
+knitr::knit_exit()
+```
+
+## Relevant files capturing results are transferred to AWS S3 (not executed for the time being)
 
 Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_processing/]{custom-style="NormalTok"})
 
@@ -203,10 +247,6 @@ for (f in seq_along(files)) {
            bucket = "s3://cira-raw/",region = "eu-west-2",multipart=TRUE)
 }
 rm(files,f,file_f)
-```
-
-```{r}
-knitr::knit_exit()
 ```
 
 

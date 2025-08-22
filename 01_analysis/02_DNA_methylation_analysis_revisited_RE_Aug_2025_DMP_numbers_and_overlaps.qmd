@@ -1,14 +1,8 @@
 ---
-title: "High-level overview of DMPs, associated annotations, and overlap analyses"
+title: "High-level overview of DMPs and overlap analyses"
 author: "Ruben Esse"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 format:
-#  html:
-#    toc: true
-#    number-sections: true
-#    embed-resources: true
-#    theme:
-#      - cerulean
   docx:
     number-sections: true
     reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
@@ -27,7 +21,7 @@ knitr::opts_knit$set(root.dir = getwd() )
 
 ```
 
-## R packages and system
+## R packages
 
 The following R packages are loaded:
 
@@ -36,7 +30,6 @@ library(ChAMP)
 library(ChAMPdata)
 library(ggplot2)
 library(aws.s3)
-#library(IlluminaHumanMethylationEPICmanifest)
 library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
 library(dplyr)
 library(tidyverse)
@@ -47,13 +40,11 @@ library(ggpubr)
 library(gridExtra)
 library(grid)
 library(UpSetR)
-#library(ComplexUpset)
-
 ```
 
-System information:
 
-```{r session_info}
+```{r session_info, eval=FALSE}
+#System information: (move to title if to show system info)
 sessionInfo()
 ```
 
@@ -71,7 +62,7 @@ files <- files[grepl("rds$",files)]
 files <- files[!grepl("load_full",files)]
 files <- files[!grepl("DMRs",files)]
 for (f in seq_along(files)) {
-  message(paste0("Loading ",files[f]) )
+  message(paste0("Loading ",files[f]," ...") )
   assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )
 }
 rm(files,f)
@@ -81,12 +72,14 @@ rm(files,f)
 
 ### Baseline differences (Day 0)
 
-The following UpSet plot shown overlaps of DMPs between different pairwise contrasts for baseline (i.e., only Day 0).
+The following UpSet plot shows overlaps of DMPs between different pairwise contrasts for baseline (i.e., only Day 0).
 
-```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 }
+```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
 #| label: fig-venn_day_0
-#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified across pairwise cell line comparisons performed for Day 0 data (i.e., baseline differences between cell lines). The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison (or total assayed probes)."
+#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified across pairwise cell line comparisons performed for Day 0 data (i.e., baseline differences between cell lines). The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
 #| fig-align: left
+
+message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
 
 plot_euler <- function(list_of_vectors,names,cex_reference=0.8,title=NULL,legend=F,shape= "ellipse",colors="default",title_size=10) {
   names(list_of_vectors) <- names
@@ -108,12 +101,14 @@ plot_euler <- function(list_of_vectors,names,cex_reference=0.8,title=NULL,legend
 
 DMP_list <- list()
 for (i in seq_along(DMPs_D0)) {
-  DMP_list[[i]] <- rownames(DMPs_D0[[i]]) 
+  DMP_list[[i]] <- rownames(DMPs_D0[[i]])
+  message(paste0("Number of DMPs in ",names(DMPs_D0)[i], " comparison: ",length(rownames(DMPs_D0[[i]]))  ))
 }
 names(DMP_list) <- names(DMPs_D0)
 rm(i)
-DMP_list[[length(DMPs_D0)+1]] <- beta_values_data_frame$barcode
-names(DMP_list)[length(DMP_list)] <- "Assayed"
+
+#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
+#names(DMP_list)[length(DMP_list)] <- "Assayed"
 names(DMP_list) <- gsub("_to_"," vs ",names(DMP_list) )
 
 #plot_euler(DMP_list,names(DMP_list),legend=T) # not performed, too complex
@@ -131,14 +126,21 @@ rm(DMP_list)
 
 ### Cell line-dependent temporal differences
 
-We then determine temporal DMPs as probes that shown methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
+We then determine temporal DMPs as probes that show methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
 
-```{r DMPs_time, results=F }
+```{r DMPs_time, results=F, message=TRUE }
 groups <- c("Endo","Ecto","Meso")
 lines <- c("_QH01","_RCiB10","_CL01","_L01")
 for (i in seq_along(groups)) {
-  # Select differentiation process total DMPs
+  if (!paste0("DMPs_",groups[i],"_filtered.rds")  %in% list.files(data_path)) {
+    # Select differentiation process total DMPs
   DMPs_object <- eval(parse(text = paste0("DMPs_",groups[i]) ))
+  total_count <- unique(unlist(lapply(DMPs_object, function(x) rownames(x) )))
+  message("         ")
+  message("         ")
+  message(paste0("Process: ",groups[i]))
+  message(paste0("--Total number of DMPs: ",length(total_count  )))
+  rm(total_count)
   comparisons <- names(DMPs_object)
   # Obtain all DMPs that vary on time only for any cell line (i.e., all possible DMPs)
   time_only <- character()
@@ -147,10 +149,13 @@ for (i in seq_along(groups)) {
    y <- lines[!grepl(x,lines)]
    y <- paste0(y,collapse = "|")
    filtered <- comparisons[grepl(x, comparisons) & !grepl(y, comparisons)  ]
-   time_only <- unique(c(time_only,unique(unlist(lapply(DMPs_object[filtered], function(x) rownames(x) )))))
-   rm(x,y,filtered)
+   temporal_count_x <- unique(unlist(lapply(DMPs_object[filtered], function(x) rownames(x) )))
+   message(paste0("----Of which temporal DMPs in ",x," only:",length(temporal_count_x  )))
+   time_only <- unique(c(time_only,temporal_count_x))
+   rm(x,y,filtered,temporal_count_x)
   }
   rm(l)
+  message(paste0("------All temporal DMPs: ",length(time_only  )))
   # Select only comparisons between cell lines
   comparisons_of_interest <- character()
   for (l in seq_along(lines)) {
@@ -166,6 +171,9 @@ for (i in seq_along(groups)) {
     DMPs_object_j <- DMPs_object[[j]]
     DMPs_object[[j]] <- DMPs_object_j[rownames(DMPs_object_j) %in%  time_only,]
   }
+  total_count <- unique(unlist(lapply(DMPs_object, function(x) rownames(x) )))
+  message(paste0("--------Total number of DMPs changing between any two cell lines that also change time-wise: ",length(total_count  )))
+  rm(total_count)
   # Obtain cell line comparisons across time
   DMPs_object_2 <- list()
   combinations <- combn(lines, 2)
@@ -177,28 +185,33 @@ for (i in seq_along(groups)) {
   # Generate new objects
   assign(paste0("DMPs_",groups[i],"_filtered") ,DMPs_object_2)
   saveRDS(DMPs_object_2, file.path(data_path, paste0("DMPs_",groups[i],"_filtered.rds")  ))
+  } else {
+    assign( gsub(".rds","",paste0("DMPs_",groups[i],"_filtered.rds")) , readRDS(file.path(data_path, paste0("DMPs_",groups[i],"_filtered.rds")  ))   ) 
+  }
 }
 rm(i,groups,comparisons,DMPs_object_2,DMPs_object,j,DMPs_object_j,col,combinations,l,lines,time_only,comparisons_of_interest)
 ```
 
 #### Endoderm differentiation
 
-```{r venn_time_endo, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 }
+```{r venn_time_endo, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6,message=TRUE }
 #| label: fig-venn_time_endo
-#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the endoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison (or total assayed probes)."
+#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the endoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
 #| fig-align: left
 
+message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
 
 DMP_list <- DMPs_Endo_filtered
 
 for (l in seq_along(DMP_list)) {
   char_vector <- unique(unlist(lapply(DMP_list[[l]], function(x) rownames(x) )))
   DMP_list[[l]] <- char_vector
+  message(paste0("Number of DMPs in ",names(DMPs_Endo_filtered)[l], " comparison (time-dependent only): ",length(char_vector)  ))
 }
 rm(l,char_vector)
 
-DMP_list[[length(DMPs_D0)+1]] <- beta_values_data_frame$barcode
-names(DMP_list)[length(DMP_list)] <- "Assayed"
+#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
+#names(DMP_list)[length(DMP_list)] <- "Assayed"
 
 upset(fromList(DMP_list),
       nsets = length(DMP_list), # Number of sets to display on the x-axis
@@ -213,22 +226,24 @@ rm(DMP_list)
 
 #### Mesoderm differentiation
 
-```{r venn_time_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 }
+```{r venn_time_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 ,message=TRUE}
 #| label: fig-venn_time_meso
-#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the mesoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison (or total assayed probes)."
+#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the mesoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
 #| fig-align: left
 
+message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
 
 DMP_list <- DMPs_Meso_filtered
 
 for (l in seq_along(DMP_list)) {
   char_vector <- unique(unlist(lapply(DMP_list[[l]], function(x) rownames(x) )))
   DMP_list[[l]] <- char_vector
+  message(paste0("Number of DMPs in ",names(DMPs_Meso_filtered)[l], " comparison (time-dependent only): ",length(char_vector)  ))
 }
 rm(l,char_vector)
 
-DMP_list[[length(DMPs_D0)+1]] <- beta_values_data_frame$barcode
-names(DMP_list)[length(DMP_list)] <- "Assayed"
+#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
+#names(DMP_list)[length(DMP_list)] <- "Assayed"
 
 upset(fromList(DMP_list),
       nsets = length(DMP_list), # Number of sets to display on the x-axis
@@ -243,22 +258,24 @@ rm(DMP_list)
 
 #### Ectoderm differentiation
 
-```{r venn_time_ecto, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 }
+```{r venn_time_ecto, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 ,message=TRUE}
 #| label: fig-venn_time_ecto
-#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the ectoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison (or total assayed probes)."
+#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the ectoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
 #| fig-align: left
 
+message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
 
 DMP_list <- DMPs_Ecto_filtered
 
 for (l in seq_along(DMP_list)) {
   char_vector <- unique(unlist(lapply(DMP_list[[l]], function(x) rownames(x) )))
   DMP_list[[l]] <- char_vector
+  message(paste0("Number of DMPs in ",names(DMPs_Ecto_filtered)[l], " comparison (time-dependent only): ",length(char_vector)  ))
 }
 rm(l,char_vector)
 
-DMP_list[[length(DMPs_D0)+1]] <- beta_values_data_frame$barcode
-names(DMP_list)[length(DMP_list)] <- "Assayed"
+#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
+#names(DMP_list)[length(DMP_list)] <- "Assayed"
 
 upset(fromList(DMP_list),
       nsets = length(DMP_list), # Number of sets to display on the x-axis
@@ -271,7 +288,13 @@ upset(fromList(DMP_list),
 rm(DMP_list)
 ```
 
-## Relevant files capturing results are transferred to AWS S3
+
+```{r}
+knitr::knit_exit()
+```
+
+
+## Relevant files capturing results are transferred to AWS S3 (not executed for the time being)
 
 Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/DMP_numbers_and_overlaps/]{custom-style="NormalTok"})
 
@@ -287,10 +310,6 @@ for (f in seq_along(files)) {
            bucket = "s3://cira-raw/",region = "eu-west-2",multipart=TRUE)
 }
 rm(files,f,file_f)
-```
-
-```{r}
-knitr::knit_exit()
 ```
 
 
