@@ -38,6 +38,11 @@ library(gridExtra)
 library(grid)
 library(UpSetR)
 library(valr)
+library(reshape2)
+library(ComplexHeatmap)
+library(circlize)
+library(data.table)
+library(stringr)
 ```
 
 ```{r session_info, eval=FALSE}
@@ -304,6 +309,115 @@ upset(fromList(DMW_list),
 rm(DMW_list)
 ```
 
+## Visualization of changes (heatmaps)
+
+```{r htm_funcs, results=F }
+norm_D0 <- readRDS(file.path(data_path, "norm_D0.rds"  ))
+norm_Ecto <- readRDS(file.path(data_path, "norm_Ecto.rds"  ))
+norm_Endo <- readRDS(file.path(data_path, "norm_Endo.rds"  ))
+norm_Meso <- readRDS(file.path(data_path, "norm_Meso.rds"  ))
+
+metadata <- readRDS(file.path(data_path, "metadata_no_technical_reps_data_frame.rds"  ))
+
+heatmap_fun <- function(windows,norm_data_obj,font_size=10,legend_title="Average beta value (scaled)",title="Baseline differences (genomic windows)") {
+  #
+  # Data
+  #
+  windows <- assessed_bins %>% filter(.win_id %in% windows)
+  probe_coords <- probe_info[,c("chr","pos")]
+  probe_coords$name <- rownames(probe_coords)
+  colnames(probe_coords) <- c("chrom","end","name")
+  probe_coords$start <- probe_coords$end - 1
+  probe_coords <- probe_coords[,c("chrom","start","end","name")]
+  probes <- bed_intersect(windows,probe_coords) 
+  probes <- probes %>% filter(.overlap > 0)
+  probes <- probes[,c(".win_id.x","name.y")] 
+  colnames(probes)[2] <- "Var1"
+  norm_subset <- norm_data_obj[rownames(norm_data_obj) %in% probes$Var1,]
+  norm_subset <- melt(norm_subset)
+  norm_subset <- merge(norm_subset,probes,by="Var1")
+  norm_subset <- norm_subset %>% group_by(.win_id.x,Var2) %>% summarise(value=mean(value),.groups = 'drop') %>% as.data.frame()
+  colnames(norm_subset)[2] <- "Sample_Name"
+  norm_subset <- merge(norm_subset,metadata)
+  norm_subset <- norm_subset[,c(".win_id.x" , "value", "run"    ,  "day" ,"cell_line"  )]
+  norm_subset$sample <- paste0("R",norm_subset$run,"_","D",norm_subset$day,"_",norm_subset$cell_line)
+  norm_subset <- norm_subset[,c(".win_id.x","value","sample")]
+  norm_subset <- norm_subset %>% group_by(.win_id.x,sample) %>% summarise(value=mean(value),.groups = 'drop') %>% as.data.frame()
+  norm_subset <- dcast(norm_subset, .win_id.x ~ sample)
+  rownames <- paste0("W_",norm_subset$.win_id.x)
+  norm_subset$.win_id.x <- NULL
+  mat <- as.matrix(norm_subset)
+  mat <- t(scale(t(mat)))
+  rownames(mat) <- rownames
+  #
+  # Heatmap
+  #
+  # Set global font size with ht_opt
+  ht_opt("heatmap_row_names_gp" = gpar(fontsize = font_size-3))
+  ht_opt("heatmap_column_names_gp" = gpar(fontsize = font_size-3))
+  ht_opt("heatmap_row_title_gp" = gpar(fontsize = font_size))
+  ht_opt("heatmap_column_title_gp" = gpar(fontsize = font_size+2))
+  ht_opt("legend_title_gp" = gpar(fontsize = font_size))
+  ht_opt("legend_labels_gp" = gpar(fontsize = font_size-2))
+  set.seed(123)
+  col_fun = colorRamp2(  c(min(mat), 0,  max(mat)), c("blue", "white", "red")) 
+  #
+  # Column annotations
+  column_annotation_DF <- as.data.frame(colnames(norm_subset))
+  colnames(column_annotation_DF) <- "col"
+  column_annotation_DF <- cbind(column_annotation_DF,str_split_fixed(column_annotation_DF$col, "_", 3))
+  colnames(column_annotation_DF)[2] <- "Run"
+  colnames(column_annotation_DF)[3] <- "Day"
+  colnames(column_annotation_DF)[4] <- "Cell line"
+  top_annotations <- HeatmapAnnotation(Day = anno_text( column_annotation_DF$Day  ,rot = 0,location=0,
+                                                             just = "centre",gp = gpar(fontsize = font_size-3)),
+                                       Run = anno_text( column_annotation_DF$Run  ,rot = 0,location=0,
+                                                             just = "centre",gp = gpar(fontsize = font_size-3)),
+                                       df = data.frame( Cell_line  = column_annotation_DF$`Cell line`   ),
+                                       col = list(Cell_line = c("CL01" = get_palette(palette = "Spectral", 4)[1],
+                                                                "L01" = get_palette(palette = "Spectral", 4)[2],
+                                                                "QH01" = get_palette(palette = "Spectral", 4)[3],
+                                                                "RCiB10" = get_palette(palette = "Spectral", 4)[4])),
+                                       annotation_legend_param = list( Cell_line=list(title= "Cell line")),
+                                       which = 'col',show_annotation_name = F,
+                                           gap = unit(2, 'mm'),annotation_height = unit(c(1,1,3), "mm")  )
+  htm <- Heatmap(mat, column_dend_height = unit(0.5, "cm") , na_col = "white" ,row_title_rot = 0 ,column_names_side  = "bottom",  
+                   name = legend_title,border_gp = gpar(col = "black", lty = 1),col = col_fun ,top_annotation = top_annotations,
+                     show_column_names = F,cluster_columns = T, cluster_rows = T,show_row_names=F,
+                     row_names_side = "right" )
+  
+  
+  draw(htm,merge_legend = TRUE,auto_adjust = T,column_title = title,column_title_gp = gpar(fontsize = font_size+6,fontface = "bold") ) 
+  ht_opt(RESET = TRUE)
+}
+```
+
+```{r htm_baseline, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-htm_baseline
+#| fig-cap: "BASELINE"
+#| fig-align: left
+
+heatmap_fun(windows=unlist(DMWs_D0),norm_data_obj=norm_D0,font_size=10,title = paste0("Baseline differences\n",length(unique(unlist(DMWs_D0)) )," genomic windows")) 
+
+```
+
+```{r htm_ecto, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-htm_ecto
+#| fig-cap: "ECTO"
+#| fig-align: left
+
+heatmap_fun(windows=unlist(DMWs_Ecto_filtered),norm_data_obj=norm_Ecto,font_size=10,title = paste0("Temporal differences (ectoderm differentiation)\n",length(unique(unlist(DMWs_Ecto_filtered)) )," genomic windows")) 
+
+```
+
+```{r htm_endo, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-htm_endo
+#| fig-cap: "ENDO"
+#| fig-align: left
+
+heatmap_fun(windows=unlist(DMWs_Endo_filtered),norm_data_obj=norm_Endo,font_size=10,title = paste0("Temporal differences (endoderm differentiation)\n",length(unique(unlist(DMWs_Endo_filtered)) )," genomic windows")) 
+
+```
 
 
 
