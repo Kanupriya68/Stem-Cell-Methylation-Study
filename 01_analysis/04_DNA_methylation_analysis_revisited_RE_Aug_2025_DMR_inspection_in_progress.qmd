@@ -1,0 +1,449 @@
+---
+title: "Assignment of genomic windows to DMRs and overlap analyses"
+author: "Ruben Esse"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+format:
+  docx:
+    number-sections: true
+    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+crossref:
+  fig-title: 'Figure'
+  fig-labels: arabic
+  title-delim: "."
+execute:
+  freeze: auto
+
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, eval = TRUE, warning = FALSE, message=FALSE, error=FALSE,fig.width=4.5, fig.height=3,comment = '')
+knitr::opts_knit$set(root.dir = getwd() )
+
+```
+
+## R packages
+
+The following R packages are loaded:
+
+```{r packages, echo = TRUE  }
+library(ggplot2)
+library(aws.s3)
+library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+library(dplyr)
+library(tidyverse)
+library(GeneOverlap)
+library(eulerr)
+library(ggpubr)
+library(gridExtra)
+library(grid)
+library(UpSetR)
+library(valr)
+```
+
+```{r session_info, eval=FALSE}
+#System information: (move to title if to show system info)
+sessionInfo()
+```
+
+## R objects corresponding to DMRs are loaded
+
+Objects generated before by using ChAMP are loaded into environment. 
+
+```{r data, results=F ,message=T }
+# Setup path
+data_path <- file.path(getwd(), "..", "00_env_prep")
+
+# Load DMRs
+DMR_objects <- list.files(data_path)
+DMR_objects <- DMR_objects[ grepl("DMR",DMR_objects) ]
+for (i in seq_along(DMR_objects)) {  assign(gsub(".rds","",DMR_objects[i]),readRDS(file.path(data_path,  DMR_objects[i] )))     }
+rm(i,DMR_objects)
+```
+
+## Binning of genome 
+
+Probe coordinates are assigned to genomic 150-bp bins. 
+
+```{r genome, results=F ,message=T }
+# Get probe coordinates
+probe_info <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+probe_info <- as.data.frame(probe_info)
+
+# Generate minimal genome for binning
+genome <- probe_info %>%  group_by(chr) %>% summarize(end = max(pos, na.rm = TRUE)) %>% ungroup()
+genome$start <- 1
+genome <- genome %>% rename( "chrom" = "chr")
+genome <- genome[,c("chrom","start","end")]
+genome$end <- genome$end + 1000
+genome <- bed_sort(genome)
+genome <- bed_makewindows(x = genome, win_size = 150)
+
+# Assessed windows
+probe_info_coordinates <- probe_info[,c("chr","pos")]
+probe_info_coordinates <- probe_info_coordinates %>% rename( "chrom" = "chr" ,"end" = "pos" )
+probe_info_coordinates$start <- probe_info_coordinates$end - 1
+probe_info_coordinates <- probe_info_coordinates[,c("chrom","start","end")]
+probe_info_coordinates <- bed_sort(probe_info_coordinates)
+assessed_bins <- bed_intersect(genome,probe_info_coordinates) 
+assessed_bins <- genome %>% filter(.win_id %in% assessed_bins$.win_id.x)
+rm(genome,probe_info_coordinates)
+```
+
+## Identification of differentially methylated windows (DMWs) (no values, only window IDs for downstream overlap analyses)
+
+### Baseline
+
+Each baseline DMR is assigned to one or more genomic windows. 
+
+```{r DMWs_baseline, results=F, message=TRUE }
+DMWs_D0 <- list()
+for (i in seq_along(DMRs_D0)) {
+  intervals <- DMRs_D0[[i]]$BumphunterDMR
+  intervals$name <- rownames(intervals)
+  intervals <- intervals[,c("seqnames","start","end","name")] %>% rename( "chrom" =  "seqnames")
+  intervals <- bed_sort(intervals)
+  intervals <- bed_intersect(assessed_bins,intervals) 
+  intervals <- intervals$.win_id.x
+  DMWs_D0[[i]] <- intervals
+}
+rm(i,intervals)
+names(DMWs_D0) <- names(DMRs_D0)
+```
+
+### Temporal
+
+We determine temporal DMWs as windows that show methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
+
+```{r DMWs_time, results=F, message=TRUE }
+groups <- c("Endo","Ecto","Meso")
+for (i in seq_along(groups)) {
+  DMRs_object <- eval(parse(text = paste0("DMRs_",groups[i]) ))
+  DMWs_object <- list()
+  for (j in seq_along(DMRs_object)) {
+    intervals <- DMRs_object[[j]]$BumphunterDMR
+    intervals$name <- rownames(intervals)
+    intervals <- intervals[,c("seqnames","start","end","name")] %>% rename( "chrom" =  "seqnames")
+    intervals <- bed_sort(intervals)
+    intervals <- bed_intersect(assessed_bins,intervals)
+    intervals <- intervals$.win_id.x
+    DMWs_object[[j]] <- intervals
+  }
+  names(DMWs_object) <- names(DMRs_object)
+  assign( gsub("DMRs_","DMWs_",paste0("DMRs_",groups[i])) ,DMWs_object)
+}
+rm(groups,i,j,DMWs_object,DMRs_object,intervals)
+```
+
+```{r DMWs_time_filtered, results=F, message=TRUE }
+groups <- c("Endo","Ecto","Meso")
+lines <- c("_QH01","_RCiB10","_CL01","_L01")
+for (i in seq_along(groups)) {
+  if (!paste0("DMWs_",groups[i],"_filtered.rds")  %in% list.files(data_path)) {
+    # Select differentiation process total DMWs
+    DMWs_object <- eval(parse(text = paste0("DMWs_",groups[i]) ))
+    total_count <- unique(unlist(  DMWs_object  ))
+    message("         ")
+    message("         ")
+    message(paste0("Process: ",groups[i]))
+    message(paste0("--Total number of DMWs: ",length(total_count  )))
+    rm(total_count)
+    comparisons <- names(DMWs_object)
+    # Obtain all DMWs that vary on time only for any cell line (i.e., all possible DMWs)
+    time_only <- character()
+    for (l in seq_along(lines)) {
+      x <- lines[l]
+      y <- lines[!grepl(x,lines)]
+      y <- paste0(y,collapse = "|")
+      filtered <- comparisons[grepl(x, comparisons) & !grepl(y, comparisons)  ]
+      temporal_count_x <- unique(unlist(   DMWs_object[filtered]   ))
+      message(paste0("----Of which temporal DMWs in ",x," only:",length(temporal_count_x  )))
+      time_only <- unique(c(time_only,temporal_count_x))
+      rm(x,y,filtered,temporal_count_x)
+  }
+    rm(l)
+    message(paste0("------All temporal DMWs: ",length(time_only  )))
+    # Select only comparisons between cell lines
+    comparisons_of_interest <- character()
+    for (l in seq_along(lines)) {
+      x <- lines[l]
+      y <- lines[!grepl(x,lines)]
+      y <- paste0(y,collapse = "|")
+      comparisons_of_interest <- c(comparisons_of_interest,comparisons[grepl(x, comparisons) & grepl(y, comparisons)  ]) 
+      rm(x,y)
+  }
+    DMWs_object <- DMWs_object[comparisons_of_interest]
+    # Remove DMWs that do not vary with time 
+    for (j in seq_along(DMWs_object)) {
+      DMWs_object_j <- DMWs_object[[j]]
+      DMWs_object[[j]] <- DMWs_object_j[DMWs_object_j %in%  time_only]
+  }
+    total_count <- unique(unlist(  DMWs_object  ))
+    message(paste0("--------Total number of DMWs changing between any two cell lines that also change time-wise: ",length(total_count  )))
+    rm(total_count)
+    # Obtain cell line comparisons across time
+    DMWs_object_2 <- list()
+    combinations <- combn(lines, 2)
+    for (col in 1:ncol( combinations )) {
+      DMWs_object_2[[col]] <- unique(unlist(DMWs_object[grepl( combinations[,col][1], names(DMWs_object)) & grepl(combinations[,col][2], names(DMWs_object))  ])) 
+      names(DMWs_object_2)[col] <- gsub("_","", paste0(combinations[,col][1]," vs ",combinations[,col][2]))
+  }
+    DMWs_object_2 <- DMWs_object_2[lengths(DMWs_object_2)>0]
+    # Generate new objects
+    assign(paste0("DMWs_",groups[i],"_filtered") ,DMWs_object_2)
+    saveRDS(DMWs_object_2, file.path(data_path, paste0("DMWs_",groups[i],"_filtered.rds")  ))
+  } else {
+    assign( gsub(".rds","",paste0("DMWs_",groups[i],"_filtered.rds")) , readRDS(file.path(data_path, paste0("DMWs_",groups[i],"_filtered.rds")  ))   ) 
+  }
+}
+rm(i,groups,comparisons,DMWs_object_2,DMWs_object,j,DMWs_object_j,col,combinations,l,lines,time_only,comparisons_of_interest)
+```
+
+## Overlap analyses
+
+### Baseline comparisons
+
+Overlap analysis is performed for baseline DMWs.
+
+```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-venn_day_0
+#| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for Day 0 data (i.e., baseline differences between cell lines). The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
+#| fig-align: left
+
+message(paste0("Number of assayed DMWs: ",length(assessed_bins$.win_id)))
+
+DMW_list <- DMWs_D0
+names(DMW_list) <- gsub("-"," vs ",names(DMW_list) )
+
+upset(fromList(DMW_list),
+      nsets = length(DMW_list), # Number of sets to display on the x-axis
+      nintersects = NA, # Display all intersections (or specify a number)
+      mainbar.y.label = "Intersection size", # Label for the main bar plot
+      sets.x.label = "Set size", # Adjust text sizes
+      show.numbers = "no"
+)
+
+rm(DMW_list)
+```
+
+### Temporal comparisons
+
+#### Endoderm differentiation
+
+Overlap analysis is performed for endoderm differentiation DMWs.
+
+```{r venn_endo, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-venn_endo
+#| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for endoderm differentiation data. Note that only windows displaying differences in value throughout differentiation time were considered. The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
+#| fig-align: left
+
+message(paste0("Number of assayed DMWs: ",length(assessed_bins$.win_id)))
+
+DMW_list <- DMWs_Endo_filtered
+names(DMW_list) <- gsub("-"," vs ",names(DMW_list) )
+
+
+upset(fromList(DMW_list),
+      nsets = length(DMW_list), # Number of sets to display on the x-axis
+      nintersects = NA, # Display all intersections (or specify a number)
+      mainbar.y.label = "Intersection size", # Label for the main bar plot
+      sets.x.label = "Set size", # Adjust text sizes
+      show.numbers = "no"
+)
+
+rm(DMW_list)
+```
+
+#### Ectoderm differentiation
+
+Overlap analysis is performed for ectoderm differentiation DMWs.
+
+```{r venn_ecto, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-venn_ecto
+#| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for ectoderm differentiation data. Note that only windows displaying differences in value throughout differentiation time were considered. The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
+#| fig-align: left
+
+message(paste0("Number of assayed DMWs: ",length(assessed_bins$.win_id)))
+
+DMW_list <- DMWs_Ecto_filtered
+names(DMW_list) <- gsub("-"," vs ",names(DMW_list) )
+
+
+upset(fromList(DMW_list),
+      nsets = length(DMW_list), # Number of sets to display on the x-axis
+      nintersects = NA, # Display all intersections (or specify a number)
+      mainbar.y.label = "Intersection size", # Label for the main bar plot
+      sets.x.label = "Set size", # Adjust text sizes
+      show.numbers = "no"
+)
+
+rm(DMW_list)
+```
+
+#### Mesoderm differentiation
+
+Overlap analysis is performed for mesoderm differentiation DMWs.
+
+```{r venn_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-venn_meso
+#| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for mesoderm differentiation data. Note that only windows displaying differences in value throughout differentiation time were considered. The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
+#| fig-align: left
+
+message(paste0("Number of assayed DMWs: ",length(assessed_bins$.win_id)))
+
+DMW_list <- DMWs_Meso_filtered
+names(DMW_list) <- gsub("-"," vs ",names(DMW_list) )
+
+upset(fromList(DMW_list),
+      nsets = length(DMW_list), # Number of sets to display on the x-axis
+      nintersects = NA, # Display all intersections (or specify a number)
+      mainbar.y.label = "Intersection size", # Label for the main bar plot
+      sets.x.label = "Set size", # Adjust text sizes
+      show.numbers = "no"
+)
+
+rm(DMW_list)
+```
+
+
+
+
+
+```{r}
+knitr::knit_exit()
+```
+
+
+## Annotations
+
+```{r annotations_load, results=F  }
+# Download manifest file
+if (!"infinium-methylationepic-v-1-0-b5-manifest-file.csv" %in% list.files(data_path)) {
+  save_object(object="EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/infinium-methylationepic-v-1-0-b5-manifest-file.csv",  file = file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"), bucket = "s3://cira-raw/" ,region = "eu-west-2")
+}
+
+# Load data
+probe_info_from_manifest_file <- readmanifest(file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"))$assay
+probe_info_from_manifest_file <- probe_info_from_manifest_file[probe_info_from_manifest_file$Name %in% beta_values_data_frame$barcode,]
+```
+
+```{r annotations_pie_plot, results=F  }
+DMP_annotations <- data.frame(Probe=NA,Annotation=NA)
+DMP_objects <- ls(pattern = "DMPs")
+for (i in seq_along(DMP_objects)) {
+  DMP_i <- eval(parse(text = DMP_objects[i]))
+  if (DMP_objects[i]=="DMPs_D0" ) {
+    for (l in seq_along(DMP_i) ) {
+      DMP_i[[l]] <- within(DMP_i[[l]],Probe<-rownames(DMP_i[[l]]))
+      DMP_i[[l]] <- DMP_i[[l]][,c("Probe","feature")]
+      colnames(DMP_i[[l]])[2] <- "Annotation"
+      DMP_annotations <- rbind(DMP_annotations,DMP_i[[l]])
+    }
+  } else {
+    for (l in seq_along(DMP_i) ) {
+      for (m in seq_along(DMP_i[[l]]) ) {
+        DMP_j <- DMP_i[[l]][[m]]
+        DMP_j <- within(DMP_j,Probe<-rownames(DMP_j))
+        DMP_j <- DMP_j[,c("Probe","feature")]
+        colnames(DMP_j)[2] <- "Annotation"
+        DMP_annotations <- rbind(DMP_annotations,DMP_j)
+    }
+    }
+  }
+}
+DMP_annotations <- unique(DMP_annotations)
+DMP_annotations <- DMP_annotations[complete.cases(DMP_annotations), ]
+rm(i,l,m)
+
+
+
+DMPs_D0$
+
+rm(objects)
+DMP_obj <- DMPs_Ecto_filtered$`QH01 vs CL01`$D0_x_CL01_to_D3_x_QH01
+
+
+gc()
+annotations <- as.data.frame(colnames(manifest$assay))
+temp <- manifest$assay
+
+BiocManager::install("ENmix")
+
+
+
+
+genomic_locations <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19) %>%
+  as.data.frame()
+
+unique(genomic_locations$OpenChromatin_NAME)
+
+
+
+%>%
+  rownames_to_column("probe") %>%
+  select(probe, chr, pos) %>%
+  as_tibble()
+
+gc()
+
+all(beta_values_data_frame$barcode %in% genomic_locations$probe  )
+
+
+data(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+anno
+
+probeannotationsprobe_names <- getManifest(IlluminaHumanMethylationEPICmanifest)
+getProbeInfo(probe_names)
+probe_names@annotation
+
+
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+data(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+
+anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
+probe_ids <- rownames(anno)
+anno[c("chr", "pos", "strand")] 
+
+
+getManifestInfo(probe_names)
+show(IlluminaHumanMethylationEPICmanifest)
+
+
+anno[rownames(DMPs_D0$CL01_to_L01) ,]
+
+temp <- DMPs_D0$CL01_to_L01
+
+show(IlluminaHumanMethylation450kmanifest)
+# Install the manifest and annotation packages from GitHub
+# (replace with the correct package names and owners if different)
+install.packages("devtools") # if not already installed
+library(devtools)
+install_github("achilleasNP/IlluminaHumanMethylationEPICmanifest") # manifest based on 1.0 B5
+install_github("achilleasNP/IlluminaHumanMethylationEPICanno.ilm10b5.hg38") # Annotation using Build 38
+
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+knitr::knit_exit()
+```
+
+
+
+
+
+
+
+

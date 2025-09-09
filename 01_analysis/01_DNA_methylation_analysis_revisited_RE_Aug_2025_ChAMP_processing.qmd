@@ -38,6 +38,7 @@ library(factoextra)
 library(tidytext)
 library(ggpubr)
 library(aws.s3)
+library(reshape2)
 ```
 
 ```{r session_info, eval=FALSE}
@@ -81,14 +82,15 @@ The following data groups are created in order to segregate analyses depending o
 
 - Mesoderm differentiation samples
 
-These groups are created by subsetting the full data. Then, for each subset, normalization is done using ChAMP.
+These groups are created by subsetting the full data. Then, for each subset, normalization is done using ChAMP. Note also that sample SCED1923 is excluded because it was identified as outlier in PCA.
 
 ```{r ChAMP_preprocessing_and_normalization, results=F  }
 # Repeats are removed
-metadata_df_clean <- subset(metadata_df,Sample_Name!="SCED1690b")
-metadata_df_clean$sample_reference[metadata_df_clean$sample_reference == "SCED1690"] <- "SCED1690a"
+metadata_df_clean <- subset(metadata_df,Sample_Name!="SCED1690a")
+metadata_df_clean$sample_reference[metadata_df_clean$sample_reference == "SCED1690"] <- "SCED1690b"
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1896r")
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1874r")
+metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1923") # outlier 
 saveRDS(metadata_df_clean, file.path(data_path, paste0("metadata_no_technical_reps_data_frame",".rds")  ))
 
 # Creation of objects
@@ -121,23 +123,30 @@ rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
 
 ## Principal Component Analysis (PCA)
 
-PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. 
+PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. Potential outliers are indicated. These are to be excluded from further analysis. 
 
-```{r, PCA, results=F ,dpi=600,out.width="100%",fig.width=4.2,fig.height=6.6}
+```{r, PCA, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
 #| label: fig-PCA
 #| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes."
 #| fig-align: left
+
+norm_data_list <- list()
+pca_res_list <- list()
+pca_scores_list <- list()
 
 PCA_plots <- list()
 groups <- c("Endo","Ecto","Meso")
 for (g in seq_along(groups)) {
   norm_data <- eval(parse(text = paste0("norm_",groups[g])))
+  norm_data_list[[g]] <- norm_data
   pca_res <- prcomp(t(norm_data), center = TRUE, scale. = FALSE)
+  pca_res_list[[g]] <- pca_res
   pca_scores <- as.data.frame(pca_res$x)
   pca_scores$sample <- colnames(norm_data)
   pca_scores <- dplyr::left_join(pca_scores,eval(parse(text = paste0("metadata_",groups[g]))) , by = c("sample" = "sample_reference"))
   pca_scores$`Time (days)` <- paste0("D",pca_scores$day)
   pca_scores$`Cell line` <- pca_scores$cell_line
+  pca_scores_list[[g]] <- pca_scores
   PCA_plots[[g]] <- ggplot(pca_scores, aes(x = PC1, y = PC2)) +
     geom_point(stroke = 0.5,size=0.9,aes(color=`Cell line`,shape=`Time (days)`)) + 
     scale_shape(solid = F) +
@@ -153,12 +162,15 @@ for (g in seq_along(groups)) {
     slice(chull(PC1, PC2)), aes(fill = `Cell line`, color = `Cell line`),
                  alpha = 0.1, show.legend = FALSE)
 }
-rm(g,groups,norm_data,pca_res,pca_scores)
 
-ggarrange(plotlist = PCA_plots,labels="auto" ,common.legend = TRUE,legend="bottom",
+ggarrange(plotlist = PCA_plots,labels="auto" ,common.legend = FALSE,legend="right",
                             font.label = list(size = 8, face = "bold"),
                             nrow = 3)
+
 rm(PCA_plots)
+rm(g,groups,norm_data,pca_res,pca_scores,norm_data_list,pca_res_list,pca_scores_list)
+
+
 
 ```
 
@@ -188,6 +200,30 @@ for (g in seq_along(groups) ) {
   gc()
 }
 rm(g,groups,norm_g,metadata_g,DMRs_g)
+```
+
+The following is an exemplary density plot showing beta values of probes identified for the RCiB10 vs QH01 comparison at baseline. Note that DMPs were classified as being either hypermethylated or hypomethylated. 
+
+```{r, density, results=F ,dpi=600,out.width="100%",fig.width=3.4,fig.height=3.6}
+#| label: fig-density
+#| fig-cap: "Representative example showing density plots of relative methylation levels (beta values) of probes identified as differentially methylated at baseline (i.e., Day 0) between RCiB10 and QH01."
+#| fig-align: left
+
+data_for_density <- DMPs_D0$RCiB10_to_QH01
+data_for_density <- data_for_density[,c("RCiB10_AVG","QH01_AVG","deltaBeta")]
+data_for_density <- within(data_for_density,hyper_or_hypo <- ifelse(deltaBeta>0,"Hypomethylation","Hypermethylation"))
+data_for_density <- data_for_density[,c("RCiB10_AVG","QH01_AVG","hyper_or_hypo")]
+colnames(data_for_density) <- gsub("_AVG","",colnames(data_for_density))
+data_for_density <- melt(data_for_density)
+
+ggplot(data_for_density, aes(x = value)) + geom_density(linewidth=0.5) + facet_grid(vars(hyper_or_hypo),vars(variable)) + theme_bw(base_size = 8.5)  +
+      theme(legend.position = "right",plot.title = element_text(hjust = 0.5),legend.spacing.y = unit(0.02, 'pt'),
+          legend.key.size = unit(0.4,"pt"), 
+          panel.grid.major = element_blank(), panel.grid.minor = element_blank()) + 
+ ggtitle("RCiB10 vs QH01 (baseline DPMs)") + labs(x="Relative methylation level (beta value)",y="Density")
+
+rm(data_for_density)
+
 ```
 
 Similarly, differentially methylated regions (DMRs) are identified. 
