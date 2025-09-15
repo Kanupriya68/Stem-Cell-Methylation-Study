@@ -1,0 +1,82 @@
+---
+title: "Assignment of genomic windows to DMRs and overlap analyses"
+author: "Ruben Esse"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+format:
+  docx:
+    number-sections: true
+    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+crossref:
+  fig-title: 'Figure'
+  fig-labels: arabic
+  title-delim: "."
+execute:
+  freeze: auto
+
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, eval = TRUE, warning = FALSE, message=FALSE, error=FALSE,fig.width=4.5, fig.height=3,comment = '')
+knitr::opts_knit$set(root.dir = getwd() )
+
+```
+
+## R packages
+
+The following R packages are loaded:
+
+```{r packages, echo = TRUE  }
+library(aws.s3)
+library(DESeq2)
+```
+
+```{r session_info, eval=FALSE}
+#System information: (move to title if to show system info)
+sessionInfo()
+```
+
+## R objects corresponding to DMRs are loaded
+
+Objects generated before by using ChAMP are loaded into environment. 
+
+```{r data, results=F ,message=T }
+# Setup path
+data_path <- file.path(getwd(), "..", "00_env_prep")
+
+# Download data
+if (!"seurat_diff_processes_integrated_pseudobulk.rds" %in% list.files(data_path)) {
+  save_object(object="scrna-seq/seurat/seurat/subsamples/integrated/seurat_diff_processes_integrated_pseudobulk.rds",  file = file.path(data_path, "seurat_diff_processes_integrated_pseudobulk.rds"), bucket = "s3://cira-main/" ,region = "eu-west-2")
+}
+
+# Load data
+counts <- readRDS(file.path(data_path, "seurat_diff_processes_integrated_pseudobulk.rds"))
+```
+
+## DESEQ2
+
+Objects generated before by using ChAMP are loaded into environment. 
+
+```{r deseq2, results=F ,message=T }
+
+dds <- list()
+normcounts <- list()
+
+for (i in seq_along(counts)) {
+  dds_i <- DESeqDataSetFromMatrix(countData = as.matrix(counts[[i]]) , colData = as.data.frame(colnames(counts[[i]])),design = ~ 1 )
+  dds_i <- estimateSizeFactors(dds_i)
+  normcounts_i <- counts(dds_i, normalized=TRUE)
+  dds[[i]] <- dds_i
+  normcounts[[i]] <- normcounts_i
+}
+rm(i,normcounts_i,dds_i)
+names(normcounts) <- names(counts)
+names(dds) <- names(counts)
+
+
+
+
+
+```
+
+
+

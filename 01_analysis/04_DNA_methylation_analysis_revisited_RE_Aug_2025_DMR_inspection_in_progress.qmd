@@ -43,6 +43,8 @@ library(ComplexHeatmap)
 library(circlize)
 library(data.table)
 library(stringr)
+library(DESeq2)
+library(biomaRt)
 ```
 
 ```{r session_info, eval=FALSE}
@@ -319,7 +321,7 @@ norm_Meso <- readRDS(file.path(data_path, "norm_Meso.rds"  ))
 
 metadata <- readRDS(file.path(data_path, "metadata_no_technical_reps_data_frame.rds"  ))
 
-heatmap_fun <- function(windows,norm_data_obj,font_size=10,legend_title="Average beta value (scaled)",title="Baseline differences (genomic windows)") {
+heatmap_fun <- function(windows,norm_data_obj,font_size=10,legend_title="Average beta value",scale=F,title="Baseline differences (genomic windows)") {
   #
   # Data
   #
@@ -347,7 +349,7 @@ heatmap_fun <- function(windows,norm_data_obj,font_size=10,legend_title="Average
   rownames <- paste0("W_",norm_subset$.win_id.x)
   norm_subset$.win_id.x <- NULL
   mat <- as.matrix(norm_subset)
-  mat <- t(scale(t(mat)))
+  if (scale==T) { mat <- t(scale(t(mat)))  }
   rownames(mat) <- rownames
   #
   # Heatmap
@@ -360,7 +362,8 @@ heatmap_fun <- function(windows,norm_data_obj,font_size=10,legend_title="Average
   ht_opt("legend_title_gp" = gpar(fontsize = font_size))
   ht_opt("legend_labels_gp" = gpar(fontsize = font_size-2))
   set.seed(123)
-  col_fun = colorRamp2(  c(min(mat), 0,  max(mat)), c("blue", "white", "red")) 
+  col_fun = colorRamp2(  c(0, 0.5,  1), c("blue", "white", "red")) 
+  if (scale==T) { col_fun = colorRamp2(  c(min(mat), 0,  max(mat)), c("blue", "white", "red"))   } 
   #
   # Column annotations
   column_annotation_DF <- as.data.frame(colnames(norm_subset))
@@ -390,6 +393,93 @@ heatmap_fun <- function(windows,norm_data_obj,font_size=10,legend_title="Average
   draw(htm,merge_legend = TRUE,auto_adjust = T,column_title = title,column_title_gp = gpar(fontsize = font_size+6,fontface = "bold") ) 
   ht_opt(RESET = TRUE)
 }
+
+heatmap_with_expr_fun <- function(data,font_size=10,legend_title="Average value (scaled)",scale=T,title) {
+  #
+  # Set global font size with ht_opt
+  ht_opt("heatmap_row_names_gp" = gpar(fontsize = font_size-3))
+  ht_opt("heatmap_column_names_gp" = gpar(fontsize = font_size-3))
+  ht_opt("heatmap_row_title_gp" = gpar(fontsize = font_size))
+  ht_opt("heatmap_column_title_gp" = gpar(fontsize = font_size+2))
+  ht_opt("legend_title_gp" = gpar(fontsize = font_size))
+  ht_opt("legend_labels_gp" = gpar(fontsize = font_size-2))
+  set.seed(123)
+  #
+  # Data
+  #
+  expr <- data[,grepl("^ChRN",colnames(data))]
+  DNA_meth <- data[,!grepl("^ChRN",colnames(data))]
+  if (scale==T) {
+    expr <- t(scale(t(expr))) 
+    expr[is.nan(expr)] <- 0
+    DNA_meth <- t(scale(t(DNA_meth))) 
+    col_fun_expr = colorRamp2(  c(min(expr), 0,  max(expr)), c("blue", "white", "red"))
+    col_fun_DNA_meth = colorRamp2(  c(min(DNA_meth), 0,  max(DNA_meth)), c("blue", "white", "red"))
+  } else {
+    col_fun_expr = colorRamp2(  c(min(expr), max(expr)), c("blue", "red"))
+    col_fun_DNA_meth = colorRamp2(  c(min(DNA_meth), max(DNA_meth)), c("blue",  "red"))
+  }
+  #
+  # Column annotations
+  #
+  column_annotation_DF <- as.data.frame(colnames(DNA_meth))
+  colnames(column_annotation_DF) <- "col"
+  column_annotation_DF <- cbind(column_annotation_DF,str_split_fixed(column_annotation_DF$col, "_", 3))
+  colnames(column_annotation_DF)[2] <- "Run"
+  colnames(column_annotation_DF)[3] <- "Day"
+  colnames(column_annotation_DF)[4] <- "Cell line"
+  top_annotations <- HeatmapAnnotation( Run = anno_text( column_annotation_DF$Run  ,rot = 0,location=0,
+                                                             just = "centre",gp = gpar(fontsize = font_size-3)),
+                                        Day = anno_text( column_annotation_DF$Day  ,rot = 0,location=0,
+                                                             just = "centre",gp = gpar(fontsize = font_size-3)),
+                                       df = data.frame( Cell_line  = column_annotation_DF$`Cell line`   ),
+                                       col = list(Cell_line = c("CL01" = get_palette(palette = "Spectral", 4)[1],
+                                                                "L01" = get_palette(palette = "Spectral", 4)[2],
+                                                                "QH01" = get_palette(palette = "Spectral", 4)[3],
+                                                                "RCiB10" = get_palette(palette = "Spectral", 4)[4])),
+                                       annotation_legend_param = list( Cell_line=list(title= "Cell line")),
+                                       which = 'col',show_annotation_name = F,
+                                           gap = unit(2, 'mm'),annotation_height = unit(c(1,1,3), "mm")  )
+  top_annotations_meth <- top_annotations
+  #
+  column_annotation_DF <- as.data.frame(colnames(expr))
+  colnames(column_annotation_DF) <- "col"
+  column_annotation_DF <- cbind(column_annotation_DF,str_split_fixed(column_annotation_DF$col, "-", 3))
+  colnames(column_annotation_DF)[4] <- "Day"
+  colnames(column_annotation_DF)[3] <- "Cell line"
+  column_annotation_DF$Day <- gsub("\\.x","",column_annotation_DF$Day)
+  top_annotations <- HeatmapAnnotation(Day = anno_text( column_annotation_DF$Day  ,rot = 0,location=0,
+                                                             just = "centre",gp = gpar(fontsize = font_size-3)),
+                                       df = data.frame( Cell_line  = column_annotation_DF$`Cell line`   ),
+                                       col = list(Cell_line = c("CL01" = get_palette(palette = "Spectral", 4)[1],
+                                                                "L01" = get_palette(palette = "Spectral", 4)[2],
+                                                                "QH01" = get_palette(palette = "Spectral", 4)[3],
+                                                                "RCiB10" = get_palette(palette = "Spectral", 4)[4])),
+                                       annotation_legend_param = list( Cell_line=list(title= "Cell line")),
+                                       which = 'col',show_annotation_name = F,
+                                           gap = unit(2, 'mm'),annotation_height = unit(c(1,3), "mm")  )
+  top_annotations_expr <- top_annotations
+  #
+  # Heatmaps
+  # 
+  htm_meth <- Heatmap(DNA_meth, column_dend_height = unit(0.5, "cm") , na_col = "white" ,row_title_rot = 0 ,
+                      column_names_side  = "bottom", column_title ="Average methylation level" ,
+                   name = legend_title,border_gp = gpar(col = "black", lty = 1),col = col_fun_DNA_meth ,
+                   top_annotation = top_annotations_meth,
+                     show_column_names = F,cluster_columns = T, cluster_rows = T,show_row_names=T,
+                     row_names_side = "right" )
+  htm_expr <- Heatmap(expr, column_dend_height = unit(0.5, "cm") , na_col = "white" ,row_title_rot = 0 ,
+                      column_names_side  = "bottom",  col = col_fun_expr ,column_title ="Average expression level" ,
+                   name = legend_title,border_gp = gpar(col = "black", lty = 1),
+                   top_annotation = top_annotations_expr,
+                     show_column_names = F,cluster_columns = T, cluster_rows = T,show_row_names=T,
+                     row_names_side = "right" )
+   
+  draw(htm_meth+htm_expr,merge_legend = TRUE,auto_adjust = T,column_title = title,column_title_gp = gpar(fontsize = font_size+6,fontface = "bold") ) 
+  ht_opt(RESET = TRUE)
+}
+
+
 ```
 
 ```{r htm_baseline, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
@@ -419,7 +509,177 @@ heatmap_fun(windows=unlist(DMWs_Endo_filtered),norm_data_obj=norm_Endo,font_size
 
 ```
 
+```{r htm_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-htm_meso
+#| fig-cap: "MESO"
+#| fig-align: left
 
+heatmap_fun(windows=unlist(DMWs_Meso_filtered),norm_data_obj=norm_Meso,font_size=10,title = paste0("Temporal differences (mesoderm differentiation)\n",length(unique(unlist(DMWs_Meso_filtered)) )," genomic windows")) 
+
+```
+
+## Comparison of promoter-proximal DMW values with gene expression values
+
+### Loading of sample-level pseudobulk expression data
+
+```{r data_pseudobulk, results=F ,message=T }
+# Setup path
+data_path <- file.path(getwd(), "..", "00_env_prep")
+
+# Download data
+if (!"seurat_diff_processes_integrated_pseudobulk.rds" %in% list.files(data_path)) {
+  save_object(object="scrna-seq/seurat/seurat/subsamples/integrated/seurat_diff_processes_integrated_pseudobulk.rds",  file = file.path(data_path, "seurat_diff_processes_integrated_pseudobulk.rds"), bucket = "s3://cira-main/" ,region = "eu-west-2")
+}
+
+# Load data
+counts <- readRDS(file.path(data_path, "seurat_diff_processes_integrated_pseudobulk.rds"))
+```
+
+### Normalization of gene exppression data
+
+Objects generated before by using ChAMP are loaded into environment. 
+
+```{r deseq2, results=F ,message=T }
+
+dds <- list()
+normcounts <- list()
+
+for (i in seq_along(counts)) {
+  dds_i <- DESeqDataSetFromMatrix(countData = as.matrix(counts[[i]]) , colData = as.data.frame(colnames(counts[[i]])),design = ~ 1 )
+  dds_i <- estimateSizeFactors(dds_i)
+  normcounts_i <- counts(dds_i, normalized=TRUE)
+  dds[[i]] <- dds_i
+  normcounts[[i]] <- normcounts_i
+}
+rm(i,normcounts_i,dds_i)
+names(normcounts) <- names(counts)
+names(dds) <- names(counts)
+
+```
+
+### Retrieval of gene coordinates
+
+```{r promoter_coordinates, results=F ,message=T }
+ensembl <- useEnsembl(biomart = "genes", dataset = "hsapiens_gene_ensembl",mirror = "grch37.ensembl.org")
+coordinates <- getBM(
+    attributes = c("hgnc_symbol", "chromosome_name", "start_position", "end_position","strand"),
+    filters = "hgnc_symbol",
+    values = unique(unlist(lapply(counts, function(x) rownames(x))))  ,
+    mart = ensembl
+)
+colnames(coordinates) <- c("name","chrom","start","end","strand")
+coordinates <- coordinates[, c("chrom", "start", "end", "name", "strand")    ]
+coordinates$chrom <- paste0("chr",coordinates$chrom)
+coordinates <- bed_sort(coordinates)
+
+genome <- probe_info %>%  group_by(chr) %>% summarize(end = max(pos, na.rm = TRUE)) %>% ungroup()
+genome$start <- 1
+genome <- genome %>% rename( "chrom" = "chr")
+genome <- genome[,c("chrom","start","end")]
+genome$end <- genome$end + 1000
+genome <- bed_sort(genome)
+genome$size <- genome$end
+genome$start <- NULL
+genome$end <- NULL
+
+promoters_pl <- coordinates %>%  filter(strand=="1") %>% bed_flank(genome=genome,left = 1500)
+promoters_mn <- coordinates %>%  filter(strand=="-1") %>% bed_flank(genome=genome,right = 1500)
+promoters <- rbind(promoters_pl,promoters_mn); rm(promoters_pl,promoters_mn)
+promoters <- bed_sort(promoters)
+rm(genome)
+
+promoters_with_expression <- list()
+for (i in seq_along(normcounts)) {
+  normcounts_i <- as.data.frame(normcounts[[i]])
+  normcounts_i <- within(normcounts_i,name<-rownames(normcounts_i))
+  normcounts_i <- merge(promoters,normcounts_i)
+  promoters_with_expression[[i]] <- normcounts_i
+}
+rm(i,normcounts_i)
+names(promoters_with_expression) <- names(normcounts)
+
+promoter_bins <- list()
+for (i in seq_along(normcounts)) {
+  promoter_bins_i <- bed_intersect(promoters_with_expression[[i]],assessed_bins) %>%  filter(.overlap>0)
+  if(names(normcounts)[i] == "ectoderm"   ) { DMWs_obj <- unique(unlist(DMWs_Ecto_filtered))  } 
+  if(names(normcounts)[i] == "endoderm"   ) { DMWs_obj <- unique(unlist(DMWs_Endo_filtered))  } 
+  if(names(normcounts)[i] == "mesoderm"   ) { DMWs_obj <- unique(unlist(DMWs_Meso_filtered))  } 
+  probe_coords <- probe_info[,c("chr","pos")]
+  probe_coords$name <- rownames(probe_coords)
+  colnames(probe_coords) <- c("chrom","end","name")
+  probe_coords$start <- probe_coords$end - 1
+  probe_coords <- probe_coords[,c("chrom","start","end","name")]
+  probes <- bed_intersect(assessed_bins %>% filter(.win_id %in% DMWs_obj),probe_coords) 
+  probes <- probes %>% filter(.overlap > 0)
+  probes <- probes[,c(".win_id.x","name.y")] 
+  colnames(probes)[2] <- "Var1"
+  if(names(normcounts)[i] == "ectoderm"   ) { DNA_meth_obj <- norm_Ecto } 
+  if(names(normcounts)[i] == "endoderm"   ) { DNA_meth_obj <- norm_Endo } 
+  if(names(normcounts)[i] == "mesoderm"   ) { DNA_meth_obj <- norm_Meso } 
+  DNA_meth_obj <- DNA_meth_obj[rownames(DNA_meth_obj) %in% probes$Var1,]
+  DNA_meth_obj <- melt(DNA_meth_obj)
+  DNA_meth_obj <- merge(DNA_meth_obj,probes,by="Var1")
+  DNA_meth_obj <- DNA_meth_obj %>% group_by(.win_id.x,Var2) %>% summarise(value=mean(value),.groups = 'drop') %>% as.data.frame()
+  colnames(DNA_meth_obj)[2] <- "Sample_Name"
+  DNA_meth_obj <- merge(DNA_meth_obj,metadata)
+  DNA_meth_obj <- DNA_meth_obj[,c(".win_id.x" , "value", "run"    ,  "day" ,"cell_line"  )]
+  DNA_meth_obj$sample <- paste0("R",DNA_meth_obj$run,"_","D",DNA_meth_obj$day,"_",DNA_meth_obj$cell_line)
+  DNA_meth_obj <- DNA_meth_obj[,c(".win_id.x","value","sample")]
+  DNA_meth_obj <- DNA_meth_obj %>% group_by(.win_id.x,sample) %>% summarise(value=mean(value),.groups = 'drop') %>% as.data.frame()
+  DNA_meth_obj <- dcast(DNA_meth_obj, .win_id.x ~ sample)
+  colnames(DNA_meth_obj)[1] <- "win_id"
+  promoter_bins_i$chrom <- NULL
+  promoter_bins_i$start.x <- NULL
+  promoter_bins_i$end.x <- NULL
+  promoter_bins_i$strand.x <- NULL
+  promoter_bins_i$start.y <- NULL
+  promoter_bins_i$end.y <- NULL
+  promoter_bins_i$.overlap <- NULL
+  colnames(promoter_bins_i)[ncol(promoter_bins_i)] <- "win_id"
+  promoter_bins_i <- merge(DNA_meth_obj,promoter_bins_i)
+  promoter_bins_i$win_id <- NULL
+  promoter_bins_i <- promoter_bins_i %>% group_by(name.x) %>%  summarize(across(where(is.numeric), mean))
+  rownames <- promoter_bins_i$name.x
+  promoter_bins_i$name.x <- NULL
+  promoter_bins_i <- as.matrix(promoter_bins_i)
+  rownames(promoter_bins_i) <- rownames
+  promoter_bins[[i]] <- as.matrix(promoter_bins_i) 
+}
+rm(probe_coords,DMWs_obj,probes,DNA_meth_obj,promoter_bins_i,rownames,i,promoters_with_expression,promoters,coordinates,ensembl)
+names(promoter_bins) <- names(normcounts)
+
+gene_DNA_meth_expr_values <- promoter_bins; rm(promoter_bins)
+
+```
+
+## Visualization of changes (heatmaps)
+
+```{r htm_ecto_with_expr, results=F ,dpi=600,out.width="98%",fig.width=16,fig.height=6 , message=TRUE}
+#| label: fig-htm_ecto_with_expr
+#| fig-cap: "ECTO"
+#| fig-align: left
+
+heatmap_with_expr_fun(data= gene_DNA_meth_expr_values$ectoderm,title = "DNA methylation (promoters) and gene expression levels (ectoderm)")
+
+```
+
+```{r htm_endo_with_expr, results=F ,dpi=600,out.width="98%",fig.width=16,fig.height=6 , message=TRUE}
+#| label: fig-htm_endo_with_expr
+#| fig-cap: "ENDO"
+#| fig-align: left
+
+heatmap_with_expr_fun(data= gene_DNA_meth_expr_values$endoderm,title = "DNA methylation (promoters) and gene expression levels (endoderm)")
+
+```
+
+```{r htm_meso_with_expr, results=F ,dpi=600,out.width="98%",fig.width=16,fig.height=6 , message=TRUE}
+#| label: fig-htm_meso_with_expr
+#| fig-cap: "MESO"
+#| fig-align: left
+
+heatmap_with_expr_fun(data= gene_DNA_meth_expr_values$mesoderm,title = "DNA methylation (promoters) and gene expression levels (mesoderm)")
+
+```
 
 
 ```{r}

@@ -42,7 +42,6 @@ library(grid)
 library(UpSetR)
 ```
 
-
 ```{r session_info, eval=FALSE}
 #System information: (move to title if to show system info)
 sessionInfo()
