@@ -70,6 +70,18 @@ saveRDS(beta_df, file.path(data_path, paste0("beta_values_data_frame",".rds")  )
 saveRDS(metadata_df, file.path(data_path, paste0("metadata_data_frame",".rds")  ))
 ```
 
+
+
+
+```{r}
+knitr::knit_exit()
+```
+
+
+
+
+
+
 ## Data pre-processing and normalization
 
 The following data groups are created in order to segregate analyses depending on the questions to address:
