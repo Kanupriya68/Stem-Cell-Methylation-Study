@@ -8,12 +8,14 @@ book:
   chapters:
     - index.qmd
     - 01_DNA_methylation_analysis_revisited_RE_Aug_2025_ChAMP_processing.qmd
+    - 02_DNA_methylation_analysis_revisited_RE_Aug_2025_DMP_numbers_and_overlaps.qmd
+    - 03_DNA_methylation_analysis_revisited_RE_Aug_2025_DMR_inspection.qmd
 format:
   docx:
     toc: true
     number-sections: true
     linestyles: false
     highlight-style: arrow
-    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
-    output-file: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report.docx
+    reference-doc: DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+    output-file: DNA_methylation_analysis_revisited_RE_Aug_2025_report.docx
     date-format: "MMMM D, YYYY"

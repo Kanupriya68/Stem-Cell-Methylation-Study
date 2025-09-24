@@ -5,7 +5,7 @@ date: "`r format(Sys.time(), '%d %B, %Y')`"
 format:
   docx:
     number-sections: true
-    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+    reference-doc: DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
 crossref:
   fig-title: 'Figure'
   fig-labels: arabic
@@ -211,7 +211,7 @@ rm(i,groups,comparisons,DMWs_object_2,DMWs_object,j,DMWs_object_j,col,combinatio
 
 Overlap analysis is performed for baseline DMWs.
 
-```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=7,fig.height=6 , message=TRUE}
 #| label: fig-venn_day_0
 #| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for Day 0 data (i.e., baseline differences between cell lines). The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
 #| fig-align: left
@@ -238,7 +238,7 @@ rm(DMW_list)
 
 Overlap analysis is performed for endoderm differentiation DMWs.
 
-```{r venn_endo, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r venn_endo, results=F ,dpi=600,out.width="98%",fig.width=7,fig.height=6 , message=TRUE}
 #| label: fig-venn_endo
 #| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for endoderm differentiation data. Note that only windows displaying differences in value throughout differentiation time were considered. The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
 #| fig-align: left
@@ -264,7 +264,7 @@ rm(DMW_list)
 
 Overlap analysis is performed for ectoderm differentiation DMWs.
 
-```{r venn_ecto, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r venn_ecto, results=F ,dpi=600,out.width="98%",fig.width=7,fig.height=6 , message=TRUE}
 #| label: fig-venn_ecto
 #| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for ectoderm differentiation data. Note that only windows displaying differences in value throughout differentiation time were considered. The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
 #| fig-align: left
@@ -290,7 +290,7 @@ rm(DMW_list)
 
 Overlap analysis is performed for mesoderm differentiation DMWs.
 
-```{r venn_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r venn_meso, results=F ,dpi=600,out.width="98%",fig.width=7,fig.height=6 , message=TRUE}
 #| label: fig-venn_meso
 #| fig-cap: "UpSet plot illustrating the intersections of DMWs identified across pairwise cell line comparisons performed for mesoderm differentiation data. Note that only windows displaying differences in value throughout differentiation time were considered. The vertical bars indicate the number of windows in each specific intersection, and the horizontal bars represent the total number of unique windows identified within each individual comparison."
 #| fig-align: left
@@ -482,7 +482,7 @@ heatmap_with_expr_fun <- function(data,font_size=10,legend_title="Average value 
 
 ```
 
-```{r htm_baseline, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r htm_baseline, results=F ,dpi=600,out.width="98%",fig.width=6,fig.height=6 , message=TRUE}
 #| label: fig-htm_baseline
 #| fig-cap: "BASELINE"
 #| fig-align: left
@@ -500,7 +500,7 @@ heatmap_fun(windows=unlist(DMWs_Ecto_filtered),norm_data_obj=norm_Ecto,font_size
 
 ```
 
-```{r htm_endo, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r htm_endo, results=F ,dpi=600,out.width="98%",fig.width=8,fig.height=6 , message=TRUE}
 #| label: fig-htm_endo
 #| fig-cap: "ENDO"
 #| fig-align: left
@@ -509,7 +509,7 @@ heatmap_fun(windows=unlist(DMWs_Endo_filtered),norm_data_obj=norm_Endo,font_size
 
 ```
 
-```{r htm_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r htm_meso, results=F ,dpi=600,out.width="98%",fig.width=8,fig.height=6 , message=TRUE}
 #| label: fig-htm_meso
 #| fig-cap: "MESO"
 #| fig-align: left

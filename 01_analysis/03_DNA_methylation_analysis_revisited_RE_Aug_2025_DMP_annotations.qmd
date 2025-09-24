@@ -5,7 +5,7 @@ date: "`r format(Sys.time(), '%d %B, %Y')`"
 format:
   docx:
     number-sections: true
-    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+    reference-doc: DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
 crossref:
   fig-title: 'Figure'
   fig-labels: arabic
@@ -69,7 +69,6 @@ for (f in seq_along(files)) {
 }
 rm(files,f)
 ```
-
 
 ## Annotations
 

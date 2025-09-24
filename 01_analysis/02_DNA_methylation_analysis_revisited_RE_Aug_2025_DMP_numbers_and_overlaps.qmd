@@ -5,7 +5,7 @@ date: "`r format(Sys.time(), '%d %B, %Y')`"
 format:
   docx:
     number-sections: true
-    reference-doc: 01_DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+    reference-doc: DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
 crossref:
   fig-title: 'Figure'
   fig-labels: arabic
@@ -60,6 +60,7 @@ files <- list.files(data_path)
 files <- files[grepl("rds$",files)]
 files <- files[!grepl("load_full",files)]
 files <- files[!grepl("DMRs",files)]
+files <- files[!grepl("pseudobulk",files)]
 for (f in seq_along(files)) {
   message(paste0("Loading ",files[f]," ...") )
   assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )

@@ -39,6 +39,9 @@ library(tidytext)
 library(ggpubr)
 library(aws.s3)
 library(reshape2)
+library(scales) 
+library(ggpie)
+library(RColorBrewer)
 ```
 
 ```{r session_info, eval=FALSE}
@@ -76,71 +79,239 @@ if (!"metadata_data_frame.rds" %in% list.files(data_path)) {
 
 ## Data pre-processing and normalization
 
-The following data groups are created in order to segregate analyses depending on the questions to address:
-
-- Day 0 samples
-
-- Ectoderm differentiation samples
-
-- Endoderm differentiation samples
-
-- Mesoderm differentiation samples
-
-These groups are created by subsetting the full data. Then, for each subset, normalization is done using ChAMP. Note also that sample SCED1923 is excluded because it was identified as outlier in PCA.
-
 ```{r ChAMP_preprocessing_and_normalization, results=F  }
 # Repeats are removed
 metadata_df_clean <- subset(metadata_df,Sample_Name!="SCED1690a")
 metadata_df_clean$sample_reference[metadata_df_clean$sample_reference == "SCED1690"] <- "SCED1690b"
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1896r")
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1874r")
+```
 
-unique(metadata_df_clean$diff_process)
+The following data groups are created by subsetting the full data in order to segregate analyses depending on the questions to address:
 
-metadata_df_clean_temp <- within(metadata_df_clean$da ,     diff_process=="Pluri")
+- Day 0 samples
 
-temp <- metadata_df_clean %>% filter(day==0) %>%  count(cell_line)  %>%  mutate(prop = prop.table(n)) %>% 
-  arrange(desc(cell_line)) %>%
-  mutate(
-    ypos = cumsum(prop) - 0.5 * prop
-  )
+```{r pluri_freq_plot, results=F,dpi=300,out.width="100%",fig.width=3.6,fig.height=3 }
+#| label: fig-pluri_freq_plot
+#| fig-cap: "Number of samples analyzed for each cell line at pluripotency (i.e., before any differentiation process)."
+#| fig-align: left
 
-library(scales) 
-ggplot(temp, aes(x = "", y = prop, fill = cell_line)) +
-  geom_bar(width = 1, stat = "identity", color = "white") +
-  coord_polar(theta = "y", start = 0) +
-  geom_text(aes(y = ypos, label = percent(prop)), color = "black", size = 4) +
-  labs(title = "Distribution of Categories") +
-  theme_void() +
-  theme(legend.position = "right")
+day_0 <- metadata_df_clean %>% filter(day==0)
+day_0$cell_line <- factor(day_0$cell_line,levels = c("CL01","L01",  "QH01","RCiB10"))
 
 
-pie_data <- pie_data %>%
-  
+my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
+               "L01" = get_palette(palette = "Spectral", 4)[2],
+               "QH01" = get_palette(palette = "Spectral", 4)[3],
+               "RCiB10" = get_palette(palette = "Spectral", 4)[4])
 
 
+ggpie(data = day_0, group_key = "cell_line", count_type = "full",
+      label_info = "all", label_type = "horizon", label_split = NULL,border_size = 0.5,label_gap = 0.01,
+      label_size = 3, label_pos = "in",label_threshold = 0) + 
+  scale_fill_manual("Cell line",values = my_colors) + 
+  labs(title = "Number of samples\nDay 0 (pluripotency state)") +
+  theme_void(base_size = 8.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
 
-  # now required with changes to dplyr::count()
-  group_by(grp)        
-  
+rm(my_colors,day_0)
+
+```
+
+- Ectoderm differentiation samples
+
+```{r endo_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=4 }
+#| label: fig-endo_freq_plot
+#| fig-cap: "Number of samples analyzed for the endoderm differentiation process for each cell line and time point."
+#| fig-align: left
+
+day_0 <- metadata_df_clean %>% filter(day==0)
+endo <- metadata_df_clean %>% filter(day!=0) %>% filter(diff_process=="Endo")
+endo <- rbind(day_0,endo)
+endo$cell_line <- factor(endo$cell_line,levels = c("CL01","L01",  "QH01","RCiB10"))
+endo$Day <- paste0("D",endo$day )
+endo$new <- endo$cell_line
+colnames(endo)[ncol(endo)] <- "Cell line"
+
+my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
+               "L01" = get_palette(palette = "Spectral", 4)[2],
+               "QH01" = get_palette(palette = "Spectral", 4)[3],
+               "RCiB10" = get_palette(palette = "Spectral", 4)[4])
+
+ggnestedpie(data = endo, group_key = c("Cell line" , "Day"), count_type = "full",
+            inner_label_info = "all", inner_label_split = NULL,
+            inner_label_threshold = 1, inner_label_size = 2,
+            outer_label_type = "horizon", outer_label_pos = "in",
+            outer_label_info = "all", outer_label_threshold = 10  ,border_size = 0.5,
+            inner_fill_color =   brewer.pal( 3, "Purples")    ) + 
+  scale_fill_manual(values = my_colors) + 
+  labs(title = "Number of samples\nEndoderm differentiation") +
+  theme_void(base_size = 8.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+ 
+rm(my_colors,day_0,endo)
 
 
 
 ```
 
+- Endoderm differentiation samples
+
+```{r ecto_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=4 }
+#| label: fig-ecto_freq_plot
+#| fig-cap: "Number of samples analyzed for the ectoderm differentiation process for each cell line and time point."
+#| fig-align: left
+
+day_0 <- metadata_df_clean %>% filter(day==0)
+endo <- metadata_df_clean %>% filter(day!=0) %>% filter(diff_process=="Ecto")
+endo <- rbind(day_0,endo)
+endo$cell_line <- factor(endo$cell_line,levels = c("CL01","L01",  "QH01","RCiB10"))
+endo$Day <- paste0("D",endo$day )
+endo$new <- endo$cell_line
+colnames(endo)[ncol(endo)] <- "Cell line"
+
+my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
+               "L01" = get_palette(palette = "Spectral", 4)[2],
+               "QH01" = get_palette(palette = "Spectral", 4)[3],
+               "RCiB10" = get_palette(palette = "Spectral", 4)[4])
+
+ggnestedpie(data = endo, group_key = c("Cell line" , "Day"), count_type = "full",
+            inner_label_info = "all", inner_label_split = NULL,
+            inner_label_threshold = 1, inner_label_size = 2,
+            outer_label_type = "horizon", outer_label_pos = "in",
+            outer_label_info = "all", outer_label_threshold = 10  ,border_size = 0.5,
+            inner_fill_color =   brewer.pal( 4, "Purples")    ) + 
+  scale_fill_manual(values = my_colors) + 
+  labs(title = "Number of samples\nEctoderm differentiation") +
+  theme_void(base_size = 8.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+ 
+rm(my_colors,day_0,endo)
 
 
 
-```{r}
-knitr::knit_exit()
 ```
 
+- Mesoderm differentiation samples
 
-```{r ChAMP_preprocessing_and_normalization, results=F  }
+```{r meso_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=4 }
+#| label: fig-meso_freq_plot
+#| fig-cap: "Number of samples analyzed for the mesoderm differentiation process for each cell line and time point."
+#| fig-align: left
+
+day_0 <- metadata_df_clean %>% filter(day==0)
+endo <- metadata_df_clean %>% filter(day!=0) %>% filter(diff_process=="Meso")
+endo <- rbind(day_0,endo)
+endo$cell_line <- factor(endo$cell_line,levels = c("CL01","L01",  "QH01","RCiB10"))
+endo$Day <- paste0("D",endo$day )
+endo$new <- endo$cell_line
+colnames(endo)[ncol(endo)] <- "Cell line"
+
+my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
+               "L01" = get_palette(palette = "Spectral", 4)[2],
+               "QH01" = get_palette(palette = "Spectral", 4)[3],
+               "RCiB10" = get_palette(palette = "Spectral", 4)[4])
+
+ggnestedpie(data = endo, group_key = c("Cell line" , "Day"), count_type = "full",
+            inner_label_info = "all", inner_label_split = NULL,
+            inner_label_threshold = 1, inner_label_size = 2,
+            outer_label_type = "horizon", outer_label_pos = "in",
+            outer_label_info = "all", outer_label_threshold = 10  ,border_size = 0.5,
+            inner_fill_color =   brewer.pal( 3, "Purples")    ) + 
+  scale_fill_manual(values = my_colors) + 
+  labs(title = "Number of samples\nMesoderm differentiation") +
+  theme_void(base_size = 8.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+ 
+rm(my_colors,day_0,endo)
 
 
 
+```
 
+Then, for each subset, normalization is done using ChAMP. 
+
+```{r ChAMP_preprocessing_and_normalization_1, results=F  }
+saveRDS(metadata_df_clean, file.path(data_path, paste0("metadata_no_technical_reps_data_frame",".rds")  ))
+
+# Creation of objects
+groups <- c("D0","Endo","Ecto","Meso")
+for (g in seq_along(groups) ) {
+  if (groups[g]=="D0") {
+    sample_vector_g <- metadata_df_clean %>% filter(day == 0) %>% pull(sample_reference)
+    metadata_g <- metadata_df_clean %>% filter(day == 0) %>% mutate(diff_process = groups[g])
+    beta_g <- beta_df[,c("barcode", sample_vector_g)]
+  } else {
+    metadata_g <- metadata_df_clean %>% filter(day == '0' | diff_process == groups[g] ) %>% mutate(diff_process = groups[g])
+    sample_vector_g <- metadata_g %>% pull(sample_reference)
+    beta_g <- beta_df[,c("barcode", sample_vector_g)]
+  }
+  norm_g <- champ.norm(beta=beta_g %>% column_to_rownames("barcode"),
+                      arraytype="EPIC",
+                      cores=25)
+  saveRDS(norm_g, file.path(data_path, paste0("norm_",groups[g],".rds")  ))
+  assign(paste0("sample_vector_",groups[g]) ,sample_vector_g)
+  assign(paste0("metadata_",groups[g]) ,metadata_g)
+  assign(paste0("beta_",groups[g]) ,beta_g)
+  assign(paste0("norm_",groups[g]) ,norm_g)
+}
+rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
+```
+
+## Principal Component Analysis (PCA)
+
+PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. A potential outlier (sample SCED1923, corresponding to QH01 cell line at Day 7 of ectoderm differentiation, Run 3) is present. This is to be excluded from further analysis. 
+
+```{r, PCA_1, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
+#| label: fig-PCA_1
+#| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes. All data points were used."
+#| fig-align: left
+
+norm_data_list <- list()
+pca_res_list <- list()
+pca_scores_list <- list()
+
+PCA_plots <- list()
+groups <- c("Endo","Ecto","Meso")
+for (g in seq_along(groups)) {
+  norm_data <- eval(parse(text = paste0("norm_",groups[g])))
+  norm_data_list[[g]] <- norm_data
+  pca_res <- prcomp(t(norm_data), center = TRUE, scale. = FALSE)
+  pca_res_list[[g]] <- pca_res
+  pca_scores <- as.data.frame(pca_res$x)
+  pca_scores$sample <- colnames(norm_data)
+  pca_scores <- dplyr::left_join(pca_scores,eval(parse(text = paste0("metadata_",groups[g]))) , by = c("sample" = "sample_reference"))
+  pca_scores$`Time (days)` <- paste0("D",pca_scores$day)
+  pca_scores$`Cell line` <- pca_scores$cell_line
+  pca_scores_list[[g]] <- pca_scores
+  PCA_plots[[g]] <- ggplot(pca_scores, aes(x = PC1, y = PC2)) +
+    geom_point(stroke = 0.5,size=0.9,aes(color=`Cell line`,shape=`Time (days)`)) + 
+    scale_shape(solid = F) +
+    scale_shape_manual(values=c(1,2,3,4,5,6,7)) + theme_bw(base_size = 8.5)  +
+    theme(legend.position = "right",plot.title = element_text(hjust = 0.5),legend.spacing.y = unit(0.02, 'pt'),
+          legend.key.size = unit(0.4,"pt"), 
+          panel.grid.major = element_blank(), panel.grid.minor = element_blank()) + 
+  scale_color_brewer("Cell line", palette = "Spectral") + scale_fill_brewer("Cell line", palette = "Spectral") + ggtitle(gsub("Endo","Endoderm",gsub("Ecto","Ectoderm",gsub("Meso","Mesoderm",groups[g])))) +
+  xlab(paste0("PC1 (", round(summary(pca_res)$importance[2, 1] * 100, 1), "%)")) +
+  ylab(paste0("PC2 (", round(summary(pca_res)$importance[2, 2] * 100, 1), "%)"))  + 
+    geom_polygon(data = pca_scores %>%
+    group_by(`Cell line`) %>% # Group by the variable you want hulls for
+    slice(chull(PC1, PC2)), aes(fill = `Cell line`, color = `Cell line`),
+                 alpha = 0.1, show.legend = FALSE)
+}
+
+ggarrange(plotlist = PCA_plots,labels="auto" ,common.legend = FALSE,legend="right",
+                            font.label = list(size = 8, face = "bold"),
+                            nrow = 3)
+
+rm(PCA_plots)
+rm(g,groups,norm_data,pca_res,pca_scores,norm_data_list,pca_res_list,pca_scores_list)
+
+
+
+```
+
+```{r ChAMP_preprocessing_and_normalization_2, results=F  }
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1923") # outlier 
 saveRDS(metadata_df_clean, file.path(data_path, paste0("metadata_no_technical_reps_data_frame",".rds")  ))
 
@@ -156,14 +327,10 @@ for (g in seq_along(groups) ) {
     sample_vector_g <- metadata_g %>% pull(sample_reference)
     beta_g <- beta_df[,c("barcode", sample_vector_g)]
   }
-  if(!file.exists(file.path(data_path,  paste0("norm_",groups[g],".rds") ))) {
-    norm_g <- champ.norm(beta=beta_g %>% column_to_rownames("barcode"),
+  norm_g <- champ.norm(beta=beta_g %>% column_to_rownames("barcode"),
                       arraytype="EPIC",
                       cores=25)
-    saveRDS(norm_g, file.path(data_path, paste0("norm_",groups[g],".rds")  ))
-  } else {
-    norm_g <- readRDS(file.path(data_path,  paste0("norm_",groups[g],".rds")  ))
-  }
+  saveRDS(norm_g, file.path(data_path, paste0("norm_",groups[g],".rds")  ))
   assign(paste0("sample_vector_",groups[g]) ,sample_vector_g)
   assign(paste0("metadata_",groups[g]) ,metadata_g)
   assign(paste0("beta_",groups[g]) ,beta_g)
@@ -172,18 +339,9 @@ for (g in seq_along(groups) ) {
 rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
 ```
 
-
-
-
-
-
-## Principal Component Analysis (PCA)
-
-PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. Potential outliers are indicated. These are to be excluded from further analysis. 
-
-```{r, PCA, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
-#| label: fig-PCA
-#| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes."
+```{r, PCA_2, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
+#| label: fig-PCA_2
+#| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes. A suspected outlier was excluded."
 #| fig-align: left
 
 norm_data_list <- list()
