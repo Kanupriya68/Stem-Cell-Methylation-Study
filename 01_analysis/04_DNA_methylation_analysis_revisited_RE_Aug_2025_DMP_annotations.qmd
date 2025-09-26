@@ -1,0 +1,146 @@
+---
+title: "Frequency distribution of DMPs with regards to genomic annotations"
+author: "Ruben Esse"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+format:
+  docx:
+    number-sections: true
+    reference-doc: DNA_methylation_analysis_revisited_RE_Aug_2025_report_template.docx
+crossref:
+  fig-title: 'Figure'
+  fig-labels: arabic
+  title-delim: "."
+execute:
+  freeze: auto
+
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, eval = TRUE, warning = FALSE, message=FALSE, error=FALSE,fig.width=4.5, fig.height=3,comment = '')
+knitr::opts_knit$set(root.dir = getwd() )
+
+```
+
+## R packages
+
+The following R packages are loaded:
+
+```{r packages, echo = TRUE  }
+library(ChAMP) 
+library(ChAMPdata)
+library(ggplot2)
+library(aws.s3)
+library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+library(dplyr)
+library(tidyverse)
+library(ENmix)
+library(GeneOverlap)
+library(eulerr)
+library(ggpubr)
+library(gridExtra)
+library(grid)
+library(UpSetR)
+library(annotatr)
+library(ggpie)
+library(RColorBrewer)
+```
+
+```{r session_info, eval=FALSE}
+#System information: (move to title if to show system info)
+sessionInfo()
+```
+
+## R objects corresponding to DMPs are loaded
+
+Objects generated before by using ChAMP are loaded into environment. 
+
+```{r data, results=F ,message=T }
+# Setup path
+data_path <- file.path(getwd(), "..", "00_env_prep")
+
+# Objects loaded
+files <- list.files(data_path)
+files <- files[grepl("rds$",files)]
+files <- files[!grepl("load_full",files)]
+files <- files[!grepl("DMRs",files)]
+files <- files[!grepl("DMWs",files)]
+files <- files[!grepl("DMPs_Endo.rds",files)]
+files <- files[!grepl("DMPs_Meso.rds",files)]
+files <- files[!grepl("DMPs_Ecto.rds",files)]
+files <- files[!grepl("seurat_diff_processes_integrated_pseudobulk",files)]
+for (f in seq_along(files)) {
+  message(paste0("Loading ",files[f]," ...") )
+  assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )
+}
+rm(files,f)
+```
+
+## Annotations
+
+```{r annotations, results=F }
+# Get probe coordinates
+probe_info <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+probe_info <- as.data.frame(probe_info)
+probe_info$name <- rownames(probe_info)
+probe_info <- probe_info[,c("chr","pos","name","strand")]
+probe_info$start <- probe_info$pos - 1
+colnames(probe_info)[2] <- "end"
+probe_info <- probe_info[,c("chr","start","end","name","strand")]
+
+probe_info_GR <- makeGRangesFromDataFrame(probe_info,keep.extra.columns=TRUE)
+
+annotations <- build_annotations(genome = 'hg19', annotations = c('hg19_basicgenes','hg19_genes_intergenic'))
+
+probe_info_annotated = annotate_regions(
+    regions = probe_info_GR,
+    annotations = annotations,
+    ignore.strand = TRUE,
+    quiet = FALSE)
+
+probe_info_annotated_DF = data.frame(probe_info_annotated)
+
+rm(annotations,probe_info,probe_info_GR,probe_info_annotated)
+
+probe_info_annotated_DF <- unique(probe_info_annotated_DF[,c("name","annot.type")])
+
+probe_info_annotated_DF$annot.type <- gsub("hg19_genes_","",probe_info_annotated_DF$annot.type )
+probe_info_annotated_DF$annot.type <- factor(probe_info_annotated_DF$annot.type )
+
+```
+
+Each probe is annotated to genic annotation(s) using the [annotatr]{custom-style="NormalTok"} package. The following frequency distribution pie plot shows all annotations found for the probes.
+
+```{r all_annots, results=F, results=F,dpi=300,out.width="100%",fig.width=7,fig.height=4.5}
+#| label: fig-all_annots
+#| fig-cap: "Annotations associated with methylation probes in the EPIC array."
+#| fig-align: left
+
+ggdonut(data = probe_info_annotated_DF, group_key = "annot.type", count_type = "full",
+        label_info = "all", label_type = "horizon",border_size = 0.5,label_gap = 0.01,donut.label.size = 3,
+      label_size = 3, label_pos = "out") + 
+  scale_fill_brewer("Annotation",palette="Dark2") +
+  labs(title = "All annotations") +
+  theme_void(base_size = 9.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+
+
+# Did I do DMPs ecto filtered right ????? Names are weird
+
+
+
+```
+
+We then
+
+
+```{r}
+knitr::knit_exit()
+```
+
+
+
+
+
+
+
+

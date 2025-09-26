@@ -1,5 +1,5 @@
 ---
-title: "High-level overview of DMPs and overlap analyses"
+title: "High-level overview of DMPs, overlap analyses, and annotations"
 author: "Ruben Esse"
 date: "`r format(Sys.time(), '%d %B, %Y')`"
 format:
@@ -40,6 +40,10 @@ library(ggpubr)
 library(gridExtra)
 library(grid)
 library(UpSetR)
+library(circlize)
+library(ggpie)
+library(RColorBrewer)
+library(ggpubr)
 ```
 
 ```{r session_info, eval=FALSE}
@@ -61,6 +65,9 @@ files <- files[grepl("rds$",files)]
 files <- files[!grepl("load_full",files)]
 files <- files[!grepl("DMRs",files)]
 files <- files[!grepl("pseudobulk",files)]
+files <- files[!grepl("filtered",files)]
+files <- files[!grepl("norm",files)]
+files <- files[!grepl("DMW",files)]
 for (f in seq_along(files)) {
   message(paste0("Loading ",files[f]," ...") )
   assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )
@@ -68,65 +75,9 @@ for (f in seq_along(files)) {
 rm(files,f)
 ```
 
-## Overlaps 
+## Identification of cell line-dependent temporal differences
 
-### Baseline differences (Day 0)
-
-The following UpSet plot shows overlaps of DMPs between different pairwise contrasts for baseline (i.e., only Day 0).
-
-```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
-#| label: fig-venn_day_0
-#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified across pairwise cell line comparisons performed for Day 0 data (i.e., baseline differences between cell lines). The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
-#| fig-align: left
-
-message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
-
-plot_euler <- function(list_of_vectors,names,cex_reference=0.8,title=NULL,legend=F,shape= "ellipse",colors="default",title_size=10) {
-  names(list_of_vectors) <- names
-  euler <- euler( list_of_vectors,shape = shape)
-  if (length(colors) == 1 ) {
-    plot <- plot(euler, quantities = list(cex = cex_reference/1.5),labels = list(cex = cex_reference),lty = 1:3  )
-  } else {
-    plot <- plot(euler, quantities = list(cex = cex_reference/1.5),labels = list(cex = cex_reference),lty = 1:3 ,fills = colors  )
-  }
-  if (legend==T) {
-    if (length(colors) == 1) {
-      plot <- plot(euler, quantities = list(cex = cex_reference/1.5), labels = F,legend = list(side = "right",cex = cex_reference/1.5 , vgap = 0 )  )
-    } else {
-      plot <- plot(euler, quantities = list(cex = cex_reference/1.5), labels = F,legend = list(side = "right",cex = cex_reference/1.5 , vgap = 0),fills = colors   )
-    }
-  }
-  grid.arrange(grobs = list(plot), top =  textGrob(title, gp = gpar(fontsize = title_size,fontface = "bold"))  )
-}
-
-DMP_list <- list()
-for (i in seq_along(DMPs_D0)) {
-  DMP_list[[i]] <- rownames(DMPs_D0[[i]])
-  message(paste0("Number of DMPs in ",names(DMPs_D0)[i], " comparison: ",length(rownames(DMPs_D0[[i]]))  ))
-}
-names(DMP_list) <- names(DMPs_D0)
-rm(i)
-
-#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
-#names(DMP_list)[length(DMP_list)] <- "Assayed"
-names(DMP_list) <- gsub("_to_"," vs ",names(DMP_list) )
-
-#plot_euler(DMP_list,names(DMP_list),legend=T) # not performed, too complex
-
-upset(fromList(DMP_list),
-      nsets = length(DMP_list), # Number of sets to display on the x-axis
-      nintersects = NA, # Display all intersections (or specify a number)
-      mainbar.y.label = "Intersection size", # Label for the main bar plot
-      sets.x.label = "Set size", # Adjust text sizes
-      show.numbers = "no"
-)
-
-rm(DMP_list)
-```
-
-### Cell line-dependent temporal differences
-
-We then determine temporal DMPs as probes that show methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
+We then define temporal DMPs as probes that show methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
 
 ```{r DMPs_time, results=F, message=TRUE }
 groups <- c("Endo","Ecto","Meso")
@@ -192,7 +143,214 @@ for (i in seq_along(groups)) {
 rm(i,groups,comparisons,DMPs_object_2,DMPs_object,j,DMPs_object_j,col,combinations,l,lines,time_only,comparisons_of_interest)
 ```
 
-#### Endoderm differentiation
+## Numbers
+
+```{r numbers, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-numbers
+#| fig-cap: "s       "
+#| fig-align: left
+
+for (l in seq_along(DMPs_D0)) {
+  All_DMPs_i <- as.data.frame(rownames(DMPs_D0[[l]])) 
+  colnames(All_DMPs_i) <- "Probe"
+  All_DMPs_i$Comparison <- names(DMPs_D0)[l]
+  if (l==1) {
+    All_DMPs <- All_DMPs_i
+  } else {
+    All_DMPs <- rbind(All_DMPs,All_DMPs_i)
+  }  
+}
+rm(All_DMPs_i,l)
+All_DMPs$Comparison <- gsub("_to_"," vs ",All_DMPs$Comparison)
+All_DMPs_baseline <- All_DMPs
+
+for (l in seq_along(DMPs_Endo_filtered)) {
+  All_DMPs_i <- as.data.frame(unique(unlist(lapply(DMPs_Endo_filtered[[l]], function(x) rownames(x) )))) 
+  colnames(All_DMPs_i) <- "Probe"
+  All_DMPs_i$Comparison <- names(DMPs_Endo_filtered)[l]
+  if (l==1) {
+    All_DMPs <- All_DMPs_i
+  } else {
+    All_DMPs <- rbind(All_DMPs,All_DMPs_i)
+  }  
+  
+}
+All_DMPs_endo <- All_DMPs
+
+for (l in seq_along(DMPs_Ecto_filtered)) {
+  All_DMPs_i <- as.data.frame(unique(unlist(lapply(DMPs_Ecto_filtered[[l]], function(x) rownames(x) )))) 
+  colnames(All_DMPs_i) <- "Probe"
+  All_DMPs_i$Comparison <- names(DMPs_Ecto_filtered)[l]
+  if (l==1) {
+    All_DMPs <- All_DMPs_i
+  } else {
+    All_DMPs <- rbind(All_DMPs,All_DMPs_i)
+  }  
+  
+}
+All_DMPs_ecto <- All_DMPs
+
+for (l in seq_along(DMPs_Meso_filtered)) {
+  All_DMPs_i <- as.data.frame(unique(unlist(lapply(DMPs_Meso_filtered[[l]], function(x) rownames(x) )))) 
+  colnames(All_DMPs_i) <- "Probe"
+  All_DMPs_i$Comparison <- names(DMPs_Meso_filtered)[l]
+  if (l==1) {
+    All_DMPs <- All_DMPs_i
+  } else {
+    All_DMPs <- rbind(All_DMPs,All_DMPs_i)
+  }  
+  
+}
+All_DMPs_meso <- All_DMPs
+
+rm(All_DMPs)
+
+p1 <- ggrosepie(All_DMPs_baseline, group_key = "Comparison", count_type = "full", border_size = 0.5,
+             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
+          donut_label_color = "black") +
+  scale_fill_brewer("Baseline",palette="Set3") +
+    theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
+  labs(title = "Baseline") + 
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+
+p2 <- ggrosepie(All_DMPs_endo, group_key = "Comparison", count_type = "full", border_size = 0.5,
+             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
+          donut_label_color = "black") +
+  scale_fill_brewer("Baseline",palette="Set3") +
+  theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
+  labs(title = "Endoderm differentiation") + 
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+
+p3 <- ggrosepie(All_DMPs_ecto, group_key = "Comparison", count_type = "full", border_size = 0.5,
+             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
+          donut_label_color = "black") +
+  scale_fill_brewer("Baseline",palette="Set3") +
+  theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
+  labs(title = "Ectoderm differentiation") + 
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+
+p4 <- ggrosepie(All_DMPs_meso, group_key = "Comparison", count_type = "full", border_size = 0.5,
+             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
+          donut_label_color = "black") +
+  scale_fill_brewer("Baseline",palette="Set3") +
+  theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
+  labs(title = "Mesoderm differentiation") + 
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+
+ggarrange(p1,p2,p3,p4,common.legend = T,legend="bottom")
+
+rm(p1,p2,p3,p4,All_DMPs_baseline,All_DMPs_endo,All_DMPs_ecto,All_DMPs_meso)
+
+```
+
+
+
+
+
+## Overlaps 
+
+### Baseline differences (Day 0)
+
+The following UpSet plot shows overlaps of DMPs between different pairwise contrasts for baseline (i.e., only Day 0).
+
+```{r venn_day_0, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+#| label: fig-venn_day_0
+#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified across pairwise cell line comparisons performed for Day 0 data (i.e., baseline differences between cell lines). The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
+#| fig-align: left
+
+message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
+
+plot_euler <- function(list_of_vectors,names,cex_reference=0.8,title=NULL,legend=F,shape= "ellipse",colors="default",title_size=10) {
+  names(list_of_vectors) <- names
+  euler <- euler( list_of_vectors,shape = shape)
+  if (length(colors) == 1 ) {
+    plot <- plot(euler, quantities = list(cex = cex_reference/1.5),labels = list(cex = cex_reference),lty = 1:3  )
+  } else {
+    plot <- plot(euler, quantities = list(cex = cex_reference/1.5),labels = list(cex = cex_reference),lty = 1:3 ,fills = colors  )
+  }
+  if (legend==T) {
+    if (length(colors) == 1) {
+      plot <- plot(euler, quantities = list(cex = cex_reference/1.5), labels = F,legend = list(side = "right",cex = cex_reference/1.5 , vgap = 0 )  )
+    } else {
+      plot <- plot(euler, quantities = list(cex = cex_reference/1.5), labels = F,legend = list(side = "right",cex = cex_reference/1.5 , vgap = 0),fills = colors   )
+    }
+  }
+  grid.arrange(grobs = list(plot), top =  textGrob(title, gp = gpar(fontsize = title_size,fontface = "bold"))  )
+}
+
+DMP_list <- list()
+for (i in seq_along(DMPs_D0)) {
+  DMP_list[[i]] <- rownames(DMPs_D0[[i]])
+  message(paste0("Number of DMPs in ",names(DMPs_D0)[i], " comparison: ",length(rownames(DMPs_D0[[i]]))  ))
+}
+names(DMP_list) <- names(DMPs_D0)
+rm(i)
+
+#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
+#names(DMP_list)[length(DMP_list)] <- "Assayed"
+names(DMP_list) <- gsub("_to_"," vs ",names(DMP_list) )
+
+#plot_euler(DMP_list,names(DMP_list),legend=T) # not performed, too complex
+
+upset(fromList(DMP_list),
+      nsets = length(DMP_list), # Number of sets to display on the x-axis
+      nintersects = NA, # Display all intersections (or specify a number)
+      mainbar.y.label = "Intersection size", # Label for the main bar plot
+      sets.x.label = "Set size", # Adjust text sizes
+      show.numbers = "no"
+)
+
+rm(DMP_list)
+```
+
+```{r chord_baseline, results=F ,dpi=600,out.width="98%",fig.width=5,fig.height=5,message=TRUE }
+#| label: fig-chord_baseline
+#| fig-cap: "Pairwise overlap analysis of baseline comparisons. This chord diagram visualizes the magnitude and shared components (e.g., differentially expressed genes) identified across six pairwise comparisons related to endoderm differentiation (e.g., RCIB10 vs L01). Circular segments represent the individual pairwise comparisons being analyzed. The outer scale indicates the total count of the elements for that comparison (with values up to ∼8×105). Ribbons (chords) connect the segments, illustrating the number of shared elements (overlap) that occur between the two connected pairwise comparisons. The thickness and color of the ribbons correspond to the magnitude of this shared overlap."
+#| fig-align: left
+
+chord_diagram <- function(DMP_list,title) {
+  
+  All_DMPs <- unique(unlist(lapply(DMP_list, function(x) rownames(x) )))
+  All_DMPs <- as.data.frame(All_DMPs)
+  rownames(All_DMPs) <- All_DMPs[,1]
+  
+  for (l in seq_along(DMP_list)) {
+    char_vector <- rownames(DMP_list[[l]])
+    All_DMPs$new_col <- as.numeric(rownames(All_DMPs) %in% char_vector) 
+    colnames(All_DMPs)[ncol(All_DMPs)] <- names(DMP_list)[l]
+    }
+  
+  All_DMPs$All_DMPs <- NULL
+  
+  bin <- as.matrix(All_DMPs) # genes x sets, 0/1
+  sets <- colnames(bin)
+  
+  # Compute pairwise overlap counts: crossprod gives counts of genes shared by sets
+  overlap_mat <- t(bin) %*% bin
+  
+  # Basic chord diagram
+  circos.clear()
+  
+  # Optional: set colours (let R pick if you don't want to specify)
+  grid.col <- structure(
+    hcl.colors(ncol(overlap_mat), palette = "Set3"),
+    names = colnames(overlap_mat)
+    )
+
+  # Draw chord diagram (self-counts included, no labels on links)
+  circos.clear()
+  chordDiagram(overlap_mat, transparency = 0.25, grid.col = grid.col)
+
+  # Add title and reset parameters if needed
+  title(title)
+  circos.clear()
+}
+
+chord_diagram(DMPs_D0,"Pairwise overlaps - baseline")
+
+```
+
+### Endoderm differentiation
 
 ```{r venn_time_endo, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6,message=TRUE }
 #| label: fig-venn_time_endo
@@ -224,39 +382,60 @@ upset(fromList(DMP_list),
 rm(DMP_list)
 ```
 
-#### Mesoderm differentiation
-
-```{r venn_time_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 ,message=TRUE}
-#| label: fig-venn_time_meso
-#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the mesoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
+```{r chord_time_endo, results=F ,dpi=600,out.width="98%",fig.width=5,fig.height=5,message=TRUE }
+#| label: fig-chord_time_endo
+#| fig-cap: "---------------------------"
 #| fig-align: left
 
-message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
+chord_diagram <- function(DMP_list,title) {
+  
+  All_DMPs <- character()
+  for (l in seq_along(DMP_list)) {
+    char_vector <- unique(unlist(lapply(DMP_list[[l]], function(x) rownames(x) )))
+    All_DMPs <- unique(c(All_DMPs,char_vector))
+    }
+  
+  All_DMPs <- as.data.frame(All_DMPs)
+  rownames(All_DMPs) <- All_DMPs[,1]
+  
+  for (l in seq_along(DMP_list)) {
+    char_vector <- unique(unlist(lapply(DMP_list[[l]], function(x) rownames(x) )))
+    All_DMPs$new_col <- as.numeric(rownames(All_DMPs) %in% char_vector) 
+    colnames(All_DMPs)[ncol(All_DMPs)] <- names(DMP_list)[l]
+    }
+  
+  All_DMPs$All_DMPs <- NULL
+  
+  bin <- as.matrix(All_DMPs) # genes x sets, 0/1
+  sets <- colnames(bin)
+  
+  # Compute pairwise overlap counts: crossprod gives counts of genes shared by sets
+  overlap_mat <- t(bin) %*% bin
+  
+  # Basic chord diagram
+  circos.clear()
+  
+  # Optional: set colours (let R pick if you don't want to specify)
+  grid.col <- structure(
+    hcl.colors(ncol(overlap_mat), palette = "Set3"),
+    names = colnames(overlap_mat)
+    )
 
-DMP_list <- DMPs_Meso_filtered
+  # Draw chord diagram (self-counts included, no labels on links)
+  circos.clear()
+  chordDiagram(overlap_mat, transparency = 0.25, grid.col = grid.col)
 
-for (l in seq_along(DMP_list)) {
-  char_vector <- unique(unlist(lapply(DMP_list[[l]], function(x) rownames(x) )))
-  DMP_list[[l]] <- char_vector
-  message(paste0("Number of DMPs in ",names(DMPs_Meso_filtered)[l], " comparison (time-dependent only): ",length(char_vector)  ))
+  # Add title and reset parameters if needed
+  title(title)
+  circos.clear()
 }
-rm(l,char_vector)
 
-#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
-#names(DMP_list)[length(DMP_list)] <- "Assayed"
+chord_diagram(DMPs_Endo_filtered,"Pairwise overlaps - endoderm differentiation")
 
-upset(fromList(DMP_list),
-      nsets = length(DMP_list), # Number of sets to display on the x-axis
-      nintersects = NA, # Display all intersections (or specify a number)
-      mainbar.y.label = "Intersection size", # Label for the main bar plot
-      sets.x.label = "Set size", # Adjust text sizes
-      show.numbers = "no"
-)
 
-rm(DMP_list)
 ```
 
-#### Ectoderm differentiation
+### Ectoderm differentiation
 
 ```{r venn_time_ecto, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 ,message=TRUE}
 #| label: fig-venn_time_ecto
@@ -288,6 +467,55 @@ upset(fromList(DMP_list),
 rm(DMP_list)
 ```
 
+```{r chord_time_ecto, results=F ,dpi=600,out.width="98%",fig.width=5,fig.height=5,message=TRUE }
+#| label: fig-chord_time_ecto
+#| fig-cap: "---------------------------"
+#| fig-align: left
+
+chord_diagram(DMPs_Ecto_filtered,"Pairwise overlaps - endoderm differentiation")
+
+```
+
+### Mesoderm differentiation
+
+```{r venn_time_meso, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 ,message=TRUE}
+#| label: fig-venn_time_meso
+#| fig-cap: "UpSet plot illustrating the intersections of DMPs identified for each cell line to cell line comparison across time for the mesoderm differentiation process. The vertical bars indicate the number of probes in each specific intersection, and the horizontal bars represent the total number of unique probes identified within each individual comparison."
+#| fig-align: left
+
+message(paste0("Number of assayed DMPs: ",length(beta_values_data_frame$barcode)))
+
+DMP_list <- DMPs_Meso_filtered
+
+for (l in seq_along(DMP_list)) {
+  char_vector <- unique(unlist(lapply(DMP_list[[l]], function(x) rownames(x) )))
+  DMP_list[[l]] <- char_vector
+  message(paste0("Number of DMPs in ",names(DMPs_Meso_filtered)[l], " comparison (time-dependent only): ",length(char_vector)  ))
+}
+rm(l,char_vector)
+
+#DMP_list[[length(DMP_list)+1]] <- beta_values_data_frame$barcode
+#names(DMP_list)[length(DMP_list)] <- "Assayed"
+
+upset(fromList(DMP_list),
+      nsets = length(DMP_list), # Number of sets to display on the x-axis
+      nintersects = NA, # Display all intersections (or specify a number)
+      mainbar.y.label = "Intersection size", # Label for the main bar plot
+      sets.x.label = "Set size", # Adjust text sizes
+      show.numbers = "no"
+)
+
+rm(DMP_list)
+```
+
+```{r chord_time_meso, results=F ,dpi=600,out.width="98%",fig.width=5,fig.height=5,message=TRUE }
+#| label: fig-chord_time_meso
+#| fig-cap: "---------------------------"
+#| fig-align: left
+
+chord_diagram(DMPs_Meso_filtered,"Pairwise overlaps - endoderm differentiation")
+
+```
 
 ```{r}
 knitr::knit_exit()
@@ -312,88 +540,6 @@ for (f in seq_along(files)) {
 rm(files,f,file_f)
 ```
 
-
-
-
-
-
-
-## Annotations (not performed from this point, will be for next script)
-
-```{r annotations_pie_plot, results=F  }
-# Download manifest file
-if (!"infinium-methylationepic-v-1-0-b5-manifest-file.csv" %in% list.files(data_path)) {
-  save_object(object="EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/infinium-methylationepic-v-1-0-b5-manifest-file.csv",  file = file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"), bucket = "s3://cira-raw/" ,region = "eu-west-2")
-}
-
-# Load data
-probe_info_from_manifest_file <- readmanifest(file.path(data_path, "infinium-methylationepic-v-1-0-b5-manifest-file.csv"))$assay
-
-
-
-
-
-annotations <- as.data.frame(colnames(manifest$assay))
-temp <- manifest$assay
-
-BiocManager::install("ENmix")
-
-
-
-
-genomic_locations <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19) %>%
-  as.data.frame()
-
-unique(genomic_locations$OpenChromatin_NAME)
-
-
-
-%>%
-  rownames_to_column("probe") %>%
-  select(probe, chr, pos) %>%
-  as_tibble()
-
-gc()
-
-all(beta_values_data_frame$barcode %in% genomic_locations$probe  )
-
-
-data(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
-anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
-anno
-
-probeannotationsprobe_names <- getManifest(IlluminaHumanMethylationEPICmanifest)
-getProbeInfo(probe_names)
-probe_names@annotation
-
-
-anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
-data(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
-
-anno <- IlluminaHumanMethylationEPICanno.ilm10b4.hg19
-probe_ids <- rownames(anno)
-anno[c("chr", "pos", "strand")] 
-
-
-getManifestInfo(probe_names)
-show(IlluminaHumanMethylationEPICmanifest)
-
-
-anno[rownames(DMPs_D0$CL01_to_L01) ,]
-
-temp <- DMPs_D0$CL01_to_L01
-
-show(IlluminaHumanMethylation450kmanifest)
-# Install the manifest and annotation packages from GitHub
-# (replace with the correct package names and owners if different)
-install.packages("devtools") # if not already installed
-library(devtools)
-install_github("achilleasNP/IlluminaHumanMethylationEPICmanifest") # manifest based on 1.0 B5
-install_github("achilleasNP/IlluminaHumanMethylationEPICanno.ilm10b5.hg38") # Annotation using Build 38
-
-
-
-```
 
 
 
