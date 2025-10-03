@@ -141,11 +141,13 @@ for (i in seq_along(groups)) {
   }
 }
 rm(i,groups,comparisons,DMPs_object_2,DMPs_object,j,DMPs_object_j,col,combinations,l,lines,time_only,comparisons_of_interest)
+
+gc()
 ```
 
 ## Numbers
 
-```{r numbers, results=F ,dpi=600,out.width="98%",fig.width=10,fig.height=6 , message=TRUE}
+```{r numbers, results=F ,dpi=600,out.width="98%",fig.width=8,fig.height=7, message=TRUE}
 #| label: fig-numbers
 #| fig-cap: "s       "
 #| fig-align: left
@@ -203,49 +205,131 @@ for (l in seq_along(DMPs_Meso_filtered)) {
 }
 All_DMPs_meso <- All_DMPs
 
-rm(All_DMPs)
+rm(All_DMPs,All_DMPs_i,l)
 
-p1 <- ggrosepie(All_DMPs_baseline, group_key = "Comparison", count_type = "full", border_size = 0.5,
-             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
-          donut_label_color = "black") +
-  scale_fill_brewer("Baseline",palette="Set3") +
-    theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
-  labs(title = "Baseline") + 
+All_DMP_char_vector <- character()
+
+comparison_names_time <- unique(All_DMPs_ecto$Comparison)
+
+All_DMP_counts <- list()
+
+for (i in seq_along(comparison_names_time)) {
+  
+  # 1. BASELINE SETUP
+  if (comparison_names_time[i]!="CL01 vs L01") {
+    lines <- strsplit(comparison_names_time[i]," vs ")[[1]]
+    lines <- paste0(lines[2]," vs ",lines[1])
+    baseline <- All_DMPs_baseline %>% filter(Comparison==lines) %>% pull(Probe)
+  } else {
+    baseline <- All_DMPs_baseline %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
+  }
+  baseline <-  unique(baseline)
+
+  # 2. TEMPORAL DMPs 
+  endo <- All_DMPs_endo %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
+  endo <- unique(endo)
+  ecto <- All_DMPs_ecto %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
+  ecto <- unique(ecto)
+  meso <- All_DMPs_meso %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
+  meso <- unique(meso)
+  All_DMP_char_vector <- unique(c(All_DMP_char_vector,endo,ecto,meso,baseline))
+  
+  # 3. DEFINE MASTER SET (Total is the union of ALL 4 sets)
+  Total <- unique(c(baseline, endo, ecto, meso))
+  
+  # 4. PARTITIONING TEMPORAL DMPs (endo, ecto, meso)
+  
+  # Triple Intersection
+  Ecto_and_meso_and_endo <- intersect(intersect(meso, ecto), endo)
+  
+  # Double Intersections (excluding the triple)
+  Ecto_and_meso <- setdiff(intersect(ecto, meso), Ecto_and_meso_and_endo)
+  Endo_and_meso <- setdiff(intersect(endo, meso), Ecto_and_meso_and_endo)
+  Endo_and_ecto <- setdiff(intersect(endo, ecto), Ecto_and_meso_and_endo)
+  
+  # Single Intersections (unique to each temporal layer)
+  Endo_only <- setdiff(endo, unique(c(ecto, meso)))
+  Ecto_only <- setdiff(ecto, unique(c(endo, meso)))
+  Meso_only <- setdiff(meso, unique(c(endo, ecto)))
+  
+  # 5. DEFINE BASELINE ONLY
+  
+  # The Baseline probes that are NOT in any of the above partitioned temporal groups
+  All_temporal_probes <- unique(c(Ecto_and_meso_and_endo, Ecto_and_meso, Endo_and_meso,
+                                  Endo_and_ecto, Endo_only, Ecto_only, Meso_only))
+  
+  # Baseline_only are probes in the baseline set that are NOT in any of the 7 partitions above
+  Baseline_only <- setdiff(Total, All_temporal_probes)
+  
+  # 6. CALCULATE LENGTHS
+  Baseline_only_count <- length(Baseline_only)
+  Ecto_and_meso_and_endo_count <- length(Ecto_and_meso_and_endo)
+  Ecto_and_meso_count <- length(Ecto_and_meso)
+  Endo_and_meso_count <- length(Endo_and_meso)
+  Endo_and_ecto_count <- length(Endo_and_ecto)
+  Endo_only_count <- length(Endo_only)
+  Ecto_only_count <- length(Ecto_only)
+  Meso_only_count <- length(Meso_only)
+  
+  # 7. ASSEMBLE DATA FRAME (8 ROWS)
+  All_DMPs_i <- data.frame(
+    count = c(Baseline_only_count,
+              Ecto_and_meso_and_endo_count,
+              Ecto_and_meso_count,
+              Endo_and_meso_count,
+              Endo_and_ecto_count,
+              Endo_only_count,
+              Ecto_only_count,
+              Meso_only_count),
+    Intersections = c("Baseline only",
+                      "All three diff. processes",
+                      "Ecto. and meso. diff.",
+                      "Endo. and meso. diff.",
+                      "Endo. and ecto. diff.",
+                      "Endo. diff. only",
+                      "Ecto. diff. only",
+                      "Meso. diff. only"),
+    Pair = comparison_names_time[i]
+  )
+  
+  # 8. VERIFICATION (Optional: Check that the sum of parts equals Total)
+  # if (sum(All_DMPs_i$count) != length(Total)) {
+  #   warning(paste("Total mismatch for", comparison_names_time[i]))
+  # }
+  
+  # 9. STORE AND CLEAN
+  All_DMP_counts[[i]] <- All_DMPs_i
+  # Using local variables makes rm() unnecessary but harmless
+}
+rm(comparison_names_time)
+rm(ecto,meso,endo,i,lines,baseline)
+All_DMP_counts <- bind_rows(All_DMP_counts)
+colnames(All_DMP_counts)[1] <- "count"
+
+All_DMP_counts$Pair <- factor(All_DMP_counts$Pair)
+
+ggrosepie(All_DMP_counts, group_key = c("Pair","Intersections"), count_type = "count", 
+          border_size = 0.5, label_info = "ratio",donut_label = F,donut_frac = 0,
+          show_label = T, show_tick = F,label_size = 3) +
+  scale_fill_brewer("Baseline / diff. process",palette="Set3") +
+    theme(legend.box.margin = margin(t = 0, r = 0, b = 0, l = 20, unit = "pt"),
+          plot.subtitle = element_text(hjust = 0.5) ) +
+  labs(title = "Cell line comparions - all DMPs" ,
+       subtitle = paste0("(Total ",length(All_DMP_char_vector)," out of ",nrow(beta_values_data_frame)," (",round(length(All_DMP_char_vector) / nrow(beta_values_data_frame) * 100,1)," %)",")\n"  )         ) + 
   theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
 
-p2 <- ggrosepie(All_DMPs_endo, group_key = "Comparison", count_type = "full", border_size = 0.5,
-             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
-          donut_label_color = "black") +
-  scale_fill_brewer("Baseline",palette="Set3") +
-  theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
-  labs(title = "Endoderm differentiation") + 
-  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+rm(list = ls(pattern = "^All"))
 
-p3 <- ggrosepie(All_DMPs_ecto, group_key = "Comparison", count_type = "full", border_size = 0.5,
-             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
-          donut_label_color = "black") +
-  scale_fill_brewer("Baseline",palette="Set3") +
-  theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
-  labs(title = "Ectoderm differentiation") + 
-  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
 
-p4 <- ggrosepie(All_DMPs_meso, group_key = "Comparison", count_type = "full", border_size = 0.5,
-             label_info = "ratio",show_label = FALSE, donut_frac = 0.3,label_size = 2,show_tick = FALSE,donut_label_size = 2,
-          donut_label_color = "black") +
-  scale_fill_brewer("Baseline",palette="Set3") +
-  theme(plot.margin = unit(c(5.5, 20, 5.5, 5.5), "pt")) +
-  labs(title = "Mesoderm differentiation") + 
-  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
 
-ggarrange(p1,p2,p3,p4,common.legend = T,legend="bottom")
 
-rm(p1,p2,p3,p4,All_DMPs_baseline,All_DMPs_endo,All_DMPs_ecto,All_DMPs_meso)
+
+
+gc()
+
+
 
 ```
-
-
-
-
 
 ## Overlaps 
 
