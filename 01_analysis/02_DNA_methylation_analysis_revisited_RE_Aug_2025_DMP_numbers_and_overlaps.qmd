@@ -51,9 +51,9 @@ library(ggpubr)
 sessionInfo()
 ```
 
-## R objects corresponding to DMRs are loaded
+## Data load and initialization
 
-Objects generated before by using ChAMP are loaded into environment. 
+Objects generated before by using ChAMP are loaded into the environment. 
 
 ```{r data, results=F ,message=T }
 # Setup path

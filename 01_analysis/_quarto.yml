@@ -8,8 +8,6 @@ book:
   chapters:
     - index.qmd
     - 01_DNA_methylation_analysis_revisited_RE_Aug_2025_ChAMP_processing.qmd
-    - 02_DNA_methylation_analysis_revisited_RE_Aug_2025_DMP_numbers_and_overlaps.qmd
-    - 03_DNA_methylation_analysis_revisited_RE_Aug_2025_DMR_inspection.qmd
 format:
   docx:
     toc: true

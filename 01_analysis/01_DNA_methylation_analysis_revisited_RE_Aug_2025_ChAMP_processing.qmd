@@ -42,6 +42,24 @@ library(reshape2)
 library(scales) 
 library(ggpie)
 library(RColorBrewer)
+library(ggplot2)
+library(aws.s3)
+library(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+library(dplyr)
+library(GeneOverlap)
+library(eulerr)
+library(ggpubr)
+library(gridExtra)
+library(grid)
+library(UpSetR)
+library(valr)
+library(reshape2)
+library(ComplexHeatmap)
+library(circlize)
+library(data.table)
+library(stringr)
+library(DESeq2)
+library(biomaRt)
 ```
 
 ```{r session_info, eval=FALSE}
@@ -51,7 +69,7 @@ sessionInfo()
 
 ## Data load and initialization
 
-An R object generated previously is downloaded from AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/champ_output/champ_load_full.rds]{custom-style="NormalTok"} and loaded into the environment. 
+An R object generated previously is downloaded from AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/champ_output/champ_load_full.rds]{custom-style="NormalTok"}) and loaded into the environment. 
 
 ```{r data, results=F  }
 # Setup path
@@ -77,21 +95,27 @@ if (!"metadata_data_frame.rds" %in% list.files(data_path)) {
 }
 ```
 
-## Data pre-processing and normalization
+Technical repeats, not performed for all samples, are removed. 
 
-```{r ChAMP_preprocessing_and_normalization, results=F  }
+```{r repeats_removed, results=F  }
 # Repeats are removed
 metadata_df_clean <- subset(metadata_df,Sample_Name!="SCED1690a")
 metadata_df_clean$sample_reference[metadata_df_clean$sample_reference == "SCED1690"] <- "SCED1690b"
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1896r")
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1874r")
+saveRDS(metadata_df_clean, file.path(data_path, paste0("metadata_no_technical_reps_data_frame",".rds")  ))
+
 ```
 
-The following data groups are created by subsetting the full data in order to segregate analyses depending on the questions to address:
+## Metadata
 
-- Day 0 samples
+Different data groups are created by subsetting the full data in order to segregate analyses depending on the questions to address.
 
-```{r pluri_freq_plot, results=F,dpi=300,out.width="100%",fig.width=3.6,fig.height=3 }
+### Day 0 samples
+
+This data group is created to explore differences between the cell lines at baseline (i.e., before any differentiation process).
+
+```{r pluri_freq_plot, results=F,dpi=300,out.width="100%",fig.width=3.6,fig.height=2 }
 #| label: fig-pluri_freq_plot
 #| fig-cap: "Number of samples analyzed for each cell line at pluripotency (i.e., before any differentiation process)."
 #| fig-align: left
@@ -99,28 +123,29 @@ The following data groups are created by subsetting the full data in order to se
 day_0 <- metadata_df_clean %>% filter(day==0)
 day_0$cell_line <- factor(day_0$cell_line,levels = c("CL01","L01",  "QH01","RCiB10"))
 
-
 my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
                "L01" = get_palette(palette = "Spectral", 4)[2],
                "QH01" = get_palette(palette = "Spectral", 4)[3],
                "RCiB10" = get_palette(palette = "Spectral", 4)[4])
 
-
 ggpie(data = day_0, group_key = "cell_line", count_type = "full",
       label_info = "all", label_type = "horizon", label_split = NULL,border_size = 0.5,label_gap = 0.01,
-      label_size = 3, label_pos = "in",label_threshold = 0) + 
+      label_size = 2, label_pos = "in",label_threshold = 0) + 
   scale_fill_manual("Cell line",values = my_colors) + 
   labs(title = "Number of samples\nDay 0 (pluripotency state)") +
-  theme_void(base_size = 8.5) +
+  theme_void(base_size = 7.5) +
   theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+
 
 rm(my_colors,day_0)
 
 ```
 
-- Ectoderm differentiation samples
+### Endoderm differentiation samples 
 
-```{r endo_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=4 }
+This data group is created to explore differences between the cell lines throughout endoderm differentiation.
+
+```{r endo_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=3.3 }
 #| label: fig-endo_freq_plot
 #| fig-cap: "Number of samples analyzed for the endoderm differentiation process for each cell line and time point."
 #| fig-align: left
@@ -140,13 +165,13 @@ my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
 
 ggnestedpie(data = endo, group_key = c("Cell line" , "Day"), count_type = "full",
             inner_label_info = "all", inner_label_split = NULL,
-            inner_label_threshold = 1, inner_label_size = 2,
+            inner_label_threshold = 1, inner_label_size = 2,outer_label_size = 3,
             outer_label_type = "horizon", outer_label_pos = "in",
             outer_label_info = "all", outer_label_threshold = 10  ,border_size = 0.5,
             inner_fill_color =   brewer.pal( 3, "Purples")    ) + 
   scale_fill_manual(values = my_colors) + 
   labs(title = "Number of samples\nEndoderm differentiation") +
-  theme_void(base_size = 8.5) +
+  theme_void(base_size = 7.5) +
   theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
  
 rm(my_colors,day_0,endo)
@@ -155,9 +180,11 @@ rm(my_colors,day_0,endo)
 
 ```
 
-- Endoderm differentiation samples
+### Ectoderm differentiation samples
 
-```{r ecto_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=4 }
+This data group is created to explore differences between the cell lines throughout ectoderm differentiation.
+
+```{r ecto_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=3.3 }
 #| label: fig-ecto_freq_plot
 #| fig-cap: "Number of samples analyzed for the ectoderm differentiation process for each cell line and time point."
 #| fig-align: left
@@ -177,13 +204,13 @@ my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
 
 ggnestedpie(data = endo, group_key = c("Cell line" , "Day"), count_type = "full",
             inner_label_info = "all", inner_label_split = NULL,
-            inner_label_threshold = 1, inner_label_size = 2,
+            inner_label_threshold = 1, inner_label_size = 2,outer_label_size = 3,
             outer_label_type = "horizon", outer_label_pos = "in",
             outer_label_info = "all", outer_label_threshold = 10  ,border_size = 0.5,
             inner_fill_color =   brewer.pal( 4, "Purples")    ) + 
   scale_fill_manual(values = my_colors) + 
   labs(title = "Number of samples\nEctoderm differentiation") +
-  theme_void(base_size = 8.5) +
+  theme_void(base_size = 7.5) +
   theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
  
 rm(my_colors,day_0,endo)
@@ -192,9 +219,11 @@ rm(my_colors,day_0,endo)
 
 ```
 
-- Mesoderm differentiation samples
+### Mesoderm differentiation samples
 
-```{r meso_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=4 }
+This data group is created to explore differences between the cell lines throughout mesoderm differentiation.
+
+```{r meso_freq_plot, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=3.3 }
 #| label: fig-meso_freq_plot
 #| fig-cap: "Number of samples analyzed for the mesoderm differentiation process for each cell line and time point."
 #| fig-align: left
@@ -214,13 +243,13 @@ my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
 
 ggnestedpie(data = endo, group_key = c("Cell line" , "Day"), count_type = "full",
             inner_label_info = "all", inner_label_split = NULL,
-            inner_label_threshold = 1, inner_label_size = 2,
+            inner_label_threshold = 1, inner_label_size = 2,outer_label_size = 3,
             outer_label_type = "horizon", outer_label_pos = "in",
             outer_label_info = "all", outer_label_threshold = 10  ,border_size = 0.5,
             inner_fill_color =   brewer.pal( 3, "Purples")    ) + 
   scale_fill_manual(values = my_colors) + 
   labs(title = "Number of samples\nMesoderm differentiation") +
-  theme_void(base_size = 8.5) +
+  theme_void(base_size = 7.5) +
   theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
  
 rm(my_colors,day_0,endo)
@@ -229,13 +258,14 @@ rm(my_colors,day_0,endo)
 
 ```
 
-Then, for each subset, normalization is done using ChAMP. 
+## Data pre-processing and normalization
+
+For each of the data groups described above, normalization is done using ChAMP. 
 
 ```{r ChAMP_preprocessing_and_normalization_1, results=F  }
-saveRDS(metadata_df_clean, file.path(data_path, paste0("metadata_no_technical_reps_data_frame",".rds")  ))
 
-# Creation of objects
 groups <- c("D0","Endo","Ecto","Meso")
+
 for (g in seq_along(groups) ) {
   if (groups[g]=="D0") {
     sample_vector_g <- metadata_df_clean %>% filter(day == 0) %>% pull(sample_reference)
@@ -246,23 +276,28 @@ for (g in seq_along(groups) ) {
     sample_vector_g <- metadata_g %>% pull(sample_reference)
     beta_g <- beta_df[,c("barcode", sample_vector_g)]
   }
-  norm_g <- champ.norm(beta=beta_g %>% column_to_rownames("barcode"),
+  if( ! paste0("norm_pre_outlier_removal_",groups[g],".rds") %in% list.files(data_path) ) {
+    norm_g <- champ.norm(beta=beta_g %>% column_to_rownames("barcode"),
                       arraytype="EPIC",
                       cores=25)
-  saveRDS(norm_g, file.path(data_path, paste0("norm_",groups[g],".rds")  ))
+    saveRDS(norm_g, file.path(data_path, paste0("norm_pre_outlier_removal_",groups[g],".rds")  ))
+  } else {
+    norm_g <- readRDS(file.path(data_path, paste0("norm_pre_outlier_removal_",groups[g],".rds") ))
+  }    
   assign(paste0("sample_vector_",groups[g]) ,sample_vector_g)
   assign(paste0("metadata_",groups[g]) ,metadata_g)
   assign(paste0("beta_",groups[g]) ,beta_g)
   assign(paste0("norm_",groups[g]) ,norm_g)
 }
 rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
+
 ```
 
-## Principal Component Analysis (PCA)
+## Principal Component Analysis (PCA) and removal of outlier
 
-PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. A potential outlier (sample SCED1923, corresponding to QH01 cell line at Day 7 of ectoderm differentiation, Run 3) is present. This is to be excluded from further analysis. 
+PCA analysis clearly shows that most changes are afforded by cell line differences rather than differences arising throughout each differentiation process. A potential outlier (sample SCED1923, corresponding to QH01 cell line at Day 7 of ectoderm differentiation, Run 3) is present. 
 
-```{r, PCA_1, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
+```{r PCA_1, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
 #| label: fig-PCA_1
 #| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes. All data points were used."
 #| fig-align: left
@@ -311,12 +346,19 @@ rm(g,groups,norm_data,pca_res,pca_scores,norm_data_list,pca_res_list,pca_scores_
 
 ```
 
-```{r ChAMP_preprocessing_and_normalization_2, results=F  }
+The data point identified as outlier is excluded from further analysis. 
+
+```{r outlier_removal, results=F  }
 metadata_df_clean <- subset(metadata_df_clean,Sample_Name!="SCED1923") # outlier 
 saveRDS(metadata_df_clean, file.path(data_path, paste0("metadata_no_technical_reps_data_frame",".rds")  ))
+```
 
-# Creation of objects
+The data is re-normalized after outlier removal.
+
+```{r ChAMP_preprocessing_and_normalization_2, results=F  }
+
 groups <- c("D0","Endo","Ecto","Meso")
+
 for (g in seq_along(groups) ) {
   if (groups[g]=="D0") {
     sample_vector_g <- metadata_df_clean %>% filter(day == 0) %>% pull(sample_reference)
@@ -327,19 +369,61 @@ for (g in seq_along(groups) ) {
     sample_vector_g <- metadata_g %>% pull(sample_reference)
     beta_g <- beta_df[,c("barcode", sample_vector_g)]
   }
-  norm_g <- champ.norm(beta=beta_g %>% column_to_rownames("barcode"),
+  if( ! paste0("norm_",groups[g],".rds") %in% list.files(data_path) ) {
+    norm_g <- champ.norm(beta=beta_g %>% column_to_rownames("barcode"),
                       arraytype="EPIC",
                       cores=25)
-  saveRDS(norm_g, file.path(data_path, paste0("norm_",groups[g],".rds")  ))
+    saveRDS(norm_g, file.path(data_path, paste0("norm_",groups[g],".rds")  ))
+  } else {
+    norm_g <- readRDS(file.path(data_path, paste0("norm_",groups[g],".rds") ))
+  }    
   assign(paste0("sample_vector_",groups[g]) ,sample_vector_g)
   assign(paste0("metadata_",groups[g]) ,metadata_g)
   assign(paste0("beta_",groups[g]) ,beta_g)
   assign(paste0("norm_",groups[g]) ,norm_g)
 }
 rm(g,sample_vector_g,metadata_g,beta_g,groups,norm_g)
+
 ```
 
-```{r, PCA_2, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
+```{r ecto_freq_plot_2, results=F,dpi=300,out.width="100%",fig.width=4.5,fig.height=3.3 }
+#| label: fig-ecto_freq_plot_2
+#| fig-cap: "Number of samples analyzed for the ectoderm differentiation process for each cell line and time point after outlier removal."
+#| fig-align: left
+
+day_0 <- metadata_df_clean %>% filter(day==0)
+endo <- metadata_df_clean %>% filter(day!=0) %>% filter(diff_process=="Ecto")
+endo <- rbind(day_0,endo)
+endo$cell_line <- factor(endo$cell_line,levels = c("CL01","L01",  "QH01","RCiB10"))
+endo$Day <- paste0("D",endo$day )
+endo$new <- endo$cell_line
+colnames(endo)[ncol(endo)] <- "Cell line"
+
+my_colors <- c("CL01" = get_palette(palette = "Spectral", 4)[1],
+               "L01" = get_palette(palette = "Spectral", 4)[2],
+               "QH01" = get_palette(palette = "Spectral", 4)[3],
+               "RCiB10" = get_palette(palette = "Spectral", 4)[4])
+
+ggnestedpie(data = endo, group_key = c("Cell line" , "Day"), count_type = "full",
+            inner_label_info = "all", inner_label_split = NULL,
+            inner_label_threshold = 1, inner_label_size = 2,outer_label_size = 3,
+            outer_label_type = "horizon", outer_label_pos = "in",
+            outer_label_info = "all", outer_label_threshold = 10  ,border_size = 0.5,
+            inner_fill_color =   brewer.pal( 4, "Purples")    ) + 
+  scale_fill_manual(values = my_colors) + 
+  labs(title = "Number of samples\nEctoderm differentiation") +
+  theme_void(base_size = 7.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
+ 
+rm(my_colors,day_0,endo)
+
+
+
+```
+
+The PCA plots below show all samples considered for downstream analysis after outlier removal.
+
+```{r PCA_2, results=F ,dpi=600,out.width="100%",fig.width=3.6,fig.height=6.6}
 #| label: fig-PCA_2
 #| fig-cap: "PCA plots of normalized methylation levels for endoderm (a), ectoderm (b), and mesoderm (c) differentiation. Each dot corresponds to a sample. The different colours denote the different samples, whereas time points are denoted by dot shapes. A suspected outlier was excluded."
 #| fig-align: left
@@ -390,7 +474,9 @@ rm(g,groups,norm_data,pca_res,pca_scores,norm_data_list,pca_res_list,pca_scores_
 
 ## Identification of differentially methylated probes (DMPs)
 
-Differentially methylated probes (DMPs) are identified at a P-value (adjusted for multiple hypotheses) < 0.05 for all possible contrasts (either between any two cell lines or any two different combinations of day post-differentiation and cell line). Note that sample groups with less than 2 samples are discarded. 
+### Initial identification of DMPs (all possible pairs)
+
+Differentially methylated probes (DMPs) are identified at a P-value (adjusted for multiple hypotheses) < 0.05 for all possible contrasts (either between any two cell lines or any two different combinations of day post-differentiation and cell line). Note that sample groups with less than 2 samples are discarded due to insufficient replication for statistical assessment. 
 
 ```{r ChAMP_DMPs, results=F  }
 groups <- c("D0","Endo","Ecto","Meso")
@@ -416,9 +502,9 @@ for (g in seq_along(groups) ) {
 rm(g,groups,norm_g,metadata_g,DMRs_g)
 ```
 
-The following is an exemplary density plot showing beta values of probes identified for the RCiB10 vs QH01 comparison at baseline. Note that DMPs were classified as being either hypermethylated or hypomethylated. 
+The following is an exemplary density plot showing beta values of probes identified for the RCiB10 vs QH01 comparison at baseline. Note that DMPs were classified as being either hypermethylated (more methylated in RCiB10) or hypomethylated (less methylated in RCiB10). 
 
-```{r, density, results=F ,dpi=600,out.width="100%",fig.width=3.4,fig.height=3.6}
+```{r density, results=F ,dpi=600,out.width="100%",fig.width=3.4,fig.height=3.6}
 #| label: fig-density
 #| fig-cap: "Representative example showing density plots of relative methylation levels (beta values) of probes identified as differentially methylated at baseline (i.e., Day 0) between RCiB10 and QH01."
 #| fig-align: left
@@ -440,7 +526,81 @@ rm(data_for_density)
 
 ```
 
-Similarly, differentially methylated regions (DMRs) are identified. 
+### Identification of cell line-dependent temporal differences
+
+We then define temporal DMPs as probes that show methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
+
+```{r DMPs_time, results=F, message=TRUE }
+groups <- c("Endo","Ecto","Meso")
+lines <- c("_QH01","_RCiB10","_CL01","_L01")
+for (i in seq_along(groups)) {
+  if (!paste0("DMPs_",groups[i],"_filtered.rds")  %in% list.files(data_path)) {
+    # Select differentiation process total DMPs
+  DMPs_object <- eval(parse(text = paste0("DMPs_",groups[i]) ))
+  total_count <- unique(unlist(lapply(DMPs_object, function(x) rownames(x) )))
+  message("         ")
+  message("         ")
+  message(paste0("Process: ",groups[i]))
+  message(paste0("--Total number of DMPs: ",length(total_count  )))
+  rm(total_count)
+  comparisons <- names(DMPs_object)
+  # Obtain all DMPs that vary on time only for any cell line (i.e., all possible DMPs)
+  time_only <- character()
+  for (l in seq_along(lines)) {
+   x <- lines[l]
+   y <- lines[!grepl(x,lines)]
+   y <- paste0(y,collapse = "|")
+   filtered <- comparisons[grepl(x, comparisons) & !grepl(y, comparisons)  ]
+   temporal_count_x <- unique(unlist(lapply(DMPs_object[filtered], function(x) rownames(x) )))
+   message(paste0("----Of which temporal DMPs in ",x," only:",length(temporal_count_x  )))
+   time_only <- unique(c(time_only,temporal_count_x))
+   rm(x,y,filtered,temporal_count_x)
+  }
+  rm(l)
+  message(paste0("------All temporal DMPs: ",length(time_only  )))
+  # Select only comparisons between cell lines
+  comparisons_of_interest <- character()
+  for (l in seq_along(lines)) {
+   x <- lines[l]
+   y <- lines[!grepl(x,lines)]
+   y <- paste0(y,collapse = "|")
+   comparisons_of_interest <- c(comparisons_of_interest,comparisons[grepl(x, comparisons) & grepl(y, comparisons)  ]) 
+   rm(x,y)
+  }
+  DMPs_object <- DMPs_object[comparisons_of_interest]
+  # Remove DMPs that do not vary with time 
+  for (j in seq_along(DMPs_object)) {
+    DMPs_object_j <- DMPs_object[[j]]
+    DMPs_object[[j]] <- DMPs_object_j[rownames(DMPs_object_j) %in%  time_only,]
+  }
+  total_count <- unique(unlist(lapply(DMPs_object, function(x) rownames(x) )))
+  message(paste0("--------Total number of DMPs changing between any two cell lines that also change time-wise: ",length(total_count  )))
+  rm(total_count)
+  # Obtain cell line comparisons across time
+  DMPs_object_2 <- list()
+  combinations <- combn(lines, 2)
+  for (col in 1:ncol( combinations )) {
+    DMPs_object_2[[col]] <- DMPs_object[grepl( combinations[,col][1], names(DMPs_object)) & grepl(combinations[,col][2], names(DMPs_object))  ]
+    names(DMPs_object_2)[col] <- gsub("_","", paste0(combinations[,col][1]," vs ",combinations[,col][2]))
+  }
+  DMPs_object_2 <- DMPs_object_2[lengths(DMPs_object_2)>0]
+  # Generate new objects
+  assign(paste0("DMPs_",groups[i],"_filtered") ,DMPs_object_2)
+  saveRDS(DMPs_object_2, file.path(data_path, paste0("DMPs_",groups[i],"_filtered.rds")  ))
+  } else {
+    assign( gsub(".rds","",paste0("DMPs_",groups[i],"_filtered.rds")) , readRDS(file.path(data_path, paste0("DMPs_",groups[i],"_filtered.rds")  ))   ) 
+  }
+}
+rm(i,groups,comparisons,DMPs_object_2,DMPs_object,j,DMPs_object_j,col,combinations,l,lines,time_only,comparisons_of_interest)
+
+gc()
+```
+
+## Identification of differentially methylated regions (DMRs) and windows (DMWs)
+
+### Initial identification of DMRs (all possible pairs)
+
+Differentially methylated regions (DMRs) are identified using ChAMP using the Bumphunter algorithm.
 
 ```{r ChAMP_DMRs, results=F  }
 groups <- c("D0","Endo","Ecto","Meso")
@@ -477,19 +637,149 @@ for (g in seq_along(groups) ) {
 rm(g,groups,norm_g,metadata_g,DMRs_g)
 ```
 
-```{r}
-knitr::knit_exit()
+### Binning of genome
+
+Probe coordinates are assigned to genomic 150-bp bins. 
+
+```{r genome, results=F ,message=T }
+# Get probe coordinates
+probe_info <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+probe_info <- as.data.frame(probe_info)
+
+# Generate minimal genome for binning
+genome <- probe_info %>%  group_by(chr) %>% summarize(end = max(pos, na.rm = TRUE)) %>% ungroup()
+genome$start <- 1
+genome <- genome %>% rename( "chrom" = "chr")
+genome <- genome[,c("chrom","start","end")]
+genome$end <- genome$end + 1000
+genome <- bed_sort(genome)
+genome <- bed_makewindows(x = genome, win_size = 150)
+
+# Assessed windows
+probe_info_coordinates <- probe_info[,c("chr","pos")]
+probe_info_coordinates <- probe_info_coordinates %>% rename( "chrom" = "chr" ,"end" = "pos" )
+probe_info_coordinates$start <- probe_info_coordinates$end - 1
+probe_info_coordinates <- probe_info_coordinates[,c("chrom","start","end")]
+probe_info_coordinates <- bed_sort(probe_info_coordinates)
+assessed_bins <- bed_intersect(genome,probe_info_coordinates) 
+assessed_bins <- genome %>% filter(.win_id %in% assessed_bins$.win_id.x)
+rm(genome,probe_info_coordinates)
 ```
 
-## Relevant files capturing results are transferred to AWS S3 (not executed for the time being)
+### Identification of baseline differentially methylated windows (DMWs)
+
+Each baseline DMR is assigned to one or more genomic windows. 
+
+```{r DMWs_baseline, results=F, message=TRUE }
+DMWs_D0 <- list()
+for (i in seq_along(DMRs_D0)) {
+  intervals <- DMRs_D0[[i]]$BumphunterDMR
+  intervals$name <- rownames(intervals)
+  intervals <- intervals[,c("seqnames","start","end","name")] %>% rename( "chrom" =  "seqnames")
+  intervals <- bed_sort(intervals)
+  intervals <- bed_intersect(assessed_bins,intervals) 
+  intervals <- intervals$.win_id.x
+  DMWs_D0[[i]] <- intervals
+}
+rm(i,intervals)
+names(DMWs_D0) <- names(DMRs_D0)
+```
+
+### Identification of temporal DMWs
+
+We determine temporal DMWs as windows that show methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
+
+```{r DMWs_time, results=F, message=TRUE }
+groups <- c("Endo","Ecto","Meso")
+for (i in seq_along(groups)) {
+  DMRs_object <- eval(parse(text = paste0("DMRs_",groups[i]) ))
+  DMWs_object <- list()
+  for (j in seq_along(DMRs_object)) {
+    intervals <- DMRs_object[[j]]$BumphunterDMR
+    intervals$name <- rownames(intervals)
+    intervals <- intervals[,c("seqnames","start","end","name")] %>% rename( "chrom" =  "seqnames")
+    intervals <- bed_sort(intervals)
+    intervals <- bed_intersect(assessed_bins,intervals)
+    intervals <- intervals$.win_id.x
+    DMWs_object[[j]] <- intervals
+  }
+  names(DMWs_object) <- names(DMRs_object)
+  assign( gsub("DMRs_","DMWs_",paste0("DMRs_",groups[i])) ,DMWs_object)
+}
+rm(groups,i,j,DMWs_object,DMRs_object,intervals)
+```
+
+```{r DMWs_time_filtered, results=F, message=TRUE }
+groups <- c("Endo","Ecto","Meso")
+lines <- c("_QH01","_RCiB10","_CL01","_L01")
+for (i in seq_along(groups)) {
+  if (!paste0("DMWs_",groups[i],"_filtered.rds")  %in% list.files(data_path)) {
+    # Select differentiation process total DMWs
+    DMWs_object <- eval(parse(text = paste0("DMWs_",groups[i]) ))
+    total_count <- unique(unlist(  DMWs_object  ))
+    message("         ")
+    message("         ")
+    message(paste0("Process: ",groups[i]))
+    message(paste0("--Total number of DMWs: ",length(total_count  )))
+    rm(total_count)
+    comparisons <- names(DMWs_object)
+    # Obtain all DMWs that vary on time only for any cell line (i.e., all possible DMWs)
+    time_only <- character()
+    for (l in seq_along(lines)) {
+      x <- lines[l]
+      y <- lines[!grepl(x,lines)]
+      y <- paste0(y,collapse = "|")
+      filtered <- comparisons[grepl(x, comparisons) & !grepl(y, comparisons)  ]
+      temporal_count_x <- unique(unlist(   DMWs_object[filtered]   ))
+      message(paste0("----Of which temporal DMWs in ",x," only:",length(temporal_count_x  )))
+      time_only <- unique(c(time_only,temporal_count_x))
+      rm(x,y,filtered,temporal_count_x)
+  }
+    rm(l)
+    message(paste0("------All temporal DMWs: ",length(time_only  )))
+    # Select only comparisons between cell lines
+    comparisons_of_interest <- character()
+    for (l in seq_along(lines)) {
+      x <- lines[l]
+      y <- lines[!grepl(x,lines)]
+      y <- paste0(y,collapse = "|")
+      comparisons_of_interest <- c(comparisons_of_interest,comparisons[grepl(x, comparisons) & grepl(y, comparisons)  ]) 
+      rm(x,y)
+  }
+    DMWs_object <- DMWs_object[comparisons_of_interest]
+    # Remove DMWs that do not vary with time 
+    for (j in seq_along(DMWs_object)) {
+      DMWs_object_j <- DMWs_object[[j]]
+      DMWs_object[[j]] <- DMWs_object_j[DMWs_object_j %in%  time_only]
+  }
+    total_count <- unique(unlist(  DMWs_object  ))
+    message(paste0("--------Total number of DMWs changing between any two cell lines that also change time-wise: ",length(total_count  )))
+    rm(total_count)
+    # Obtain cell line comparisons across time
+    DMWs_object_2 <- list()
+    combinations <- combn(lines, 2)
+    for (col in 1:ncol( combinations )) {
+      DMWs_object_2[[col]] <- unique(unlist(DMWs_object[grepl( combinations[,col][1], names(DMWs_object)) & grepl(combinations[,col][2], names(DMWs_object))  ])) 
+      names(DMWs_object_2)[col] <- gsub("_","", paste0(combinations[,col][1]," vs ",combinations[,col][2]))
+  }
+    DMWs_object_2 <- DMWs_object_2[lengths(DMWs_object_2)>0]
+    # Generate new objects
+    assign(paste0("DMWs_",groups[i],"_filtered") ,DMWs_object_2)
+    saveRDS(DMWs_object_2, file.path(data_path, paste0("DMWs_",groups[i],"_filtered.rds")  ))
+  } else {
+    assign( gsub(".rds","",paste0("DMWs_",groups[i],"_filtered.rds")) , readRDS(file.path(data_path, paste0("DMWs_",groups[i],"_filtered.rds")  ))   ) 
+  }
+}
+rm(i,groups,comparisons,DMWs_object_2,DMWs_object,j,DMWs_object_j,col,combinations,l,lines,time_only,comparisons_of_interest)
+```
+
+## Transferral of processed data to AWS S3
 
 Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_processing/]{custom-style="NormalTok"})
 
 ```{r transfer}
 files <- list.files(data_path)
 files <- files[grepl("rds$",files)]
-files <- files[!grepl("champ_load_full",files)]
-files <- files[!grepl("_filtered",files)]
 for (f in seq_along(files)) {
   file_f <- files[f]
   put_object(file = file.path(data_path,file_f) , 
@@ -500,6 +790,16 @@ rm(files,f,file_f)
 ```
 
 
+
+
+
+
+
+
+
+```{r}
+knitr::knit_exit()
+```
 
 
 
