@@ -683,6 +683,8 @@ for (i in seq_along(DMRs_D0)) {
 }
 rm(i,intervals)
 names(DMWs_D0) <- names(DMRs_D0)
+saveRDS(DMWs_D0, file.path(data_path, "DMWs_D0.rds"  ))
+
 ```
 
 ### Identification of temporal DMWs
@@ -780,13 +782,26 @@ Files are uploaded to AWS S3 (S3 URI address: [s3://cira-raw/EPIC_array_2/DNA_me
 ```{r transfer}
 files <- list.files(data_path)
 files <- files[grepl("rds$",files)]
+files <- files[!grepl("outlier",files)]
+files <- files[!grepl("metadata_data_frame.rds",files)]
+files <- files[!grepl("seurat",files)]
 for (f in seq_along(files)) {
   file_f <- files[f]
+  file_g <- file_f
+  if (file_f=="DMPs_Ecto.rds") {file_g<-"DMPs_Ecto_all_pairs.rds"}
+  if (file_f=="DMPs_Ecto_filtered.rds") {file_g<-"DMPs_Ecto_time_dependent.rds"}
+  if (file_f=="DMPs_Endo.rds") {file_g<-"DMPs_Endo_all_pairs.rds"}
+  if (file_f=="DMPs_Endo_filtered.rds") {file_g<-"DMPs_Endo_time_dependent.rds"}
+  if (file_f=="DMPs_Meso.rds") {file_g<-"DMPs_Meso_all_pairs.rds"}
+  if (file_f=="DMPs_Meso_filtered.rds") {file_g<-"DMPs_Meso_time_dependent.rds"}
+  if (file_f=="DMWs_Meso_filtered.rds") {file_g<-"DMWs_Meso_time_dependent.rds"}
+  if (file_f=="DMWs_Ecto_filtered.rds") {file_g<-"DMWs_Ecto_time_dependent.rds"}
+  if (file_f=="DMWs_Endo_filtered.rds") {file_g<-"DMWs_Endo_time_dependent.rds"}
   put_object(file = file.path(data_path,file_f) , 
-           object=paste0("EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_processing/",file_f), 
+           object=paste0("EPIC_array_2/DNA_methylation_analysis_revisited_RE_Aug_2025/ChAMP_processing/",file_g), 
            bucket = "s3://cira-raw/",region = "eu-west-2",multipart=TRUE)
 }
-rm(files,f,file_f)
+rm(files,f,file_f,file_g)
 ```
 
 
