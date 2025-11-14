@@ -61,97 +61,31 @@ data_path <- file.path(getwd(), "..", "00_env_prep")
 
 # Objects loaded
 files <- list.files(data_path)
-files <- files[grepl("rds$",files)]
-files <- files[!grepl("load_full",files)]
-files <- files[!grepl("DMRs",files)]
-files <- files[!grepl("pseudobulk",files)]
-files <- files[!grepl("filtered",files)]
-files <- files[!grepl("norm",files)]
+files <- files[grepl("_filtered.rds",files)]
 files <- files[!grepl("DMW",files)]
 for (f in seq_along(files)) {
   message(paste0("Loading ",files[f]," ...") )
   assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )
 }
 rm(files,f)
-```
-
-## Identification of cell line-dependent temporal differences
-
-We then define temporal DMPs as probes that show methylation levels that differ throughout the time course of each differentiation process as well as between cell lines.
-
-```{r DMPs_time, results=F, message=TRUE }
-groups <- c("Endo","Ecto","Meso")
-lines <- c("_QH01","_RCiB10","_CL01","_L01")
-for (i in seq_along(groups)) {
-  if (!paste0("DMPs_",groups[i],"_filtered.rds")  %in% list.files(data_path)) {
-    # Select differentiation process total DMPs
-  DMPs_object <- eval(parse(text = paste0("DMPs_",groups[i]) ))
-  total_count <- unique(unlist(lapply(DMPs_object, function(x) rownames(x) )))
-  message("         ")
-  message("         ")
-  message(paste0("Process: ",groups[i]))
-  message(paste0("--Total number of DMPs: ",length(total_count  )))
-  rm(total_count)
-  comparisons <- names(DMPs_object)
-  # Obtain all DMPs that vary on time only for any cell line (i.e., all possible DMPs)
-  time_only <- character()
-  for (l in seq_along(lines)) {
-   x <- lines[l]
-   y <- lines[!grepl(x,lines)]
-   y <- paste0(y,collapse = "|")
-   filtered <- comparisons[grepl(x, comparisons) & !grepl(y, comparisons)  ]
-   temporal_count_x <- unique(unlist(lapply(DMPs_object[filtered], function(x) rownames(x) )))
-   message(paste0("----Of which temporal DMPs in ",x," only:",length(temporal_count_x  )))
-   time_only <- unique(c(time_only,temporal_count_x))
-   rm(x,y,filtered,temporal_count_x)
-  }
-  rm(l)
-  message(paste0("------All temporal DMPs: ",length(time_only  )))
-  # Select only comparisons between cell lines
-  comparisons_of_interest <- character()
-  for (l in seq_along(lines)) {
-   x <- lines[l]
-   y <- lines[!grepl(x,lines)]
-   y <- paste0(y,collapse = "|")
-   comparisons_of_interest <- c(comparisons_of_interest,comparisons[grepl(x, comparisons) & grepl(y, comparisons)  ]) 
-   rm(x,y)
-  }
-  DMPs_object <- DMPs_object[comparisons_of_interest]
-  # Remove DMPs that do not vary with time 
-  for (j in seq_along(DMPs_object)) {
-    DMPs_object_j <- DMPs_object[[j]]
-    DMPs_object[[j]] <- DMPs_object_j[rownames(DMPs_object_j) %in%  time_only,]
-  }
-  total_count <- unique(unlist(lapply(DMPs_object, function(x) rownames(x) )))
-  message(paste0("--------Total number of DMPs changing between any two cell lines that also change time-wise: ",length(total_count  )))
-  rm(total_count)
-  # Obtain cell line comparisons across time
-  DMPs_object_2 <- list()
-  combinations <- combn(lines, 2)
-  for (col in 1:ncol( combinations )) {
-    DMPs_object_2[[col]] <- DMPs_object[grepl( combinations[,col][1], names(DMPs_object)) & grepl(combinations[,col][2], names(DMPs_object))  ]
-    names(DMPs_object_2)[col] <- gsub("_","", paste0(combinations[,col][1]," vs ",combinations[,col][2]))
-  }
-  DMPs_object_2 <- DMPs_object_2[lengths(DMPs_object_2)>0]
-  # Generate new objects
-  assign(paste0("DMPs_",groups[i],"_filtered") ,DMPs_object_2)
-  saveRDS(DMPs_object_2, file.path(data_path, paste0("DMPs_",groups[i],"_filtered.rds")  ))
-  } else {
-    assign( gsub(".rds","",paste0("DMPs_",groups[i],"_filtered.rds")) , readRDS(file.path(data_path, paste0("DMPs_",groups[i],"_filtered.rds")  ))   ) 
-  }
+files <- c("DMPs_D0.rds","beta_values_data_frame.rds")
+for (f in seq_along(files)) {
+  message(paste0("Loading ",files[f]," ...") )
+  assign( gsub(".rds","",files[f]) , readRDS(file.path(data_path, files[f]))   )
 }
-rm(i,groups,comparisons,DMPs_object_2,DMPs_object,j,DMPs_object_j,col,combinations,l,lines,time_only,comparisons_of_interest)
-
+rm(files,f)
 gc()
+
 ```
 
 ## Numbers
 
-```{r numbers, results=F ,dpi=600,out.width="98%",fig.width=8,fig.height=7, message=TRUE}
+```{r numbers, results=F ,dpi=600,out.width="98%",fig.width=5.8,fig.height=5, message=FALSE}
 #| label: fig-numbers
 #| fig-cap: "s       "
 #| fig-align: left
 
+# Generation of data frame listing all baseline DMPs grouped by pairwise comparison
 for (l in seq_along(DMPs_D0)) {
   All_DMPs_i <- as.data.frame(rownames(DMPs_D0[[l]])) 
   colnames(All_DMPs_i) <- "Probe"
@@ -165,103 +99,75 @@ for (l in seq_along(DMPs_D0)) {
 rm(All_DMPs_i,l)
 All_DMPs$Comparison <- gsub("_to_"," vs ",All_DMPs$Comparison)
 All_DMPs_baseline <- All_DMPs
+rm(All_DMPs)
 
-for (l in seq_along(DMPs_Endo_filtered)) {
-  All_DMPs_i <- as.data.frame(unique(unlist(lapply(DMPs_Endo_filtered[[l]], function(x) rownames(x) )))) 
-  colnames(All_DMPs_i) <- "Probe"
-  All_DMPs_i$Comparison <- names(DMPs_Endo_filtered)[l]
-  if (l==1) {
-    All_DMPs <- All_DMPs_i
-  } else {
-    All_DMPs <- rbind(All_DMPs,All_DMPs_i)
-  }  
-  
+# Generation of data frames, each listing all temporal DMPs grouped by pairwise comparison, one data frame per differentiation process
+diff_processes <- c("Ecto","Endo","Meso")
+for (proc in seq_along(diff_processes) ) {
+  probes <- eval(parse(text = paste0("DMPs_",diff_processes[proc],"_filtered")))
+  for (l in seq_along(probes)) {
+    All_DMPs_i <- as.data.frame(unique(unlist(lapply(probes[[l]], function(x) rownames(x) )))) 
+    colnames(All_DMPs_i) <- "Probe"
+    All_DMPs_i$Comparison <- names(probes)[l]
+    if (l==1) {All_DMPs <- All_DMPs_i} else {All_DMPs <- rbind(All_DMPs,All_DMPs_i)  }
+    }
+  assign( paste0("All_DMPs_",diff_processes[proc]),All_DMPs)
+  rm(All_DMPs,l,All_DMPs_i)
 }
-All_DMPs_endo <- All_DMPs
+rm(proc,diff_processes,probes)
 
-for (l in seq_along(DMPs_Ecto_filtered)) {
-  All_DMPs_i <- as.data.frame(unique(unlist(lapply(DMPs_Ecto_filtered[[l]], function(x) rownames(x) )))) 
-  colnames(All_DMPs_i) <- "Probe"
-  All_DMPs_i$Comparison <- names(DMPs_Ecto_filtered)[l]
-  if (l==1) {
-    All_DMPs <- All_DMPs_i
-  } else {
-    All_DMPs <- rbind(All_DMPs,All_DMPs_i)
-  }  
-  
+# Modification of names of baseline pairwise comparisons to match names in temporal modification objects
+{
+  All_DMPs_baseline$Comparison_2 <- NA
+  All_DMPs_baseline <- within(All_DMPs_baseline,Comparison_2 <- ifelse( Comparison == "CL01 vs L01" ,
+                                                                      "CL01 vs L01" , Comparison_2 ) )
+  All_DMPs_baseline <- within(All_DMPs_baseline,Comparison_2 <- ifelse( Comparison == "L01 vs RCiB10" ,
+                                                                      "RCiB10 vs L01" , Comparison_2 ) )
+  All_DMPs_baseline <- within(All_DMPs_baseline,Comparison_2 <- ifelse( Comparison == "CL01 vs RCiB10" ,
+                                                                      "RCiB10 vs CL01" , Comparison_2 ) )
+  All_DMPs_baseline <- within(All_DMPs_baseline,Comparison_2 <- ifelse( Comparison == "CL01 vs QH01" ,
+                                                                      "QH01 vs CL01" , Comparison_2 ) )
+  All_DMPs_baseline <- within(All_DMPs_baseline,Comparison_2 <- ifelse( Comparison == "L01 vs RCiB10" ,
+                                                                      "RCiB10 vs L01" , Comparison_2 ) )
+  All_DMPs_baseline <- within(All_DMPs_baseline,Comparison_2 <- ifelse( Comparison == "RCiB10 vs QH01" ,
+                                                                      "QH01 vs RCiB10" , Comparison_2 ) )
+  All_DMPs_baseline <- within(All_DMPs_baseline,Comparison_2 <- ifelse( Comparison == "L01 vs QH01" ,
+                                                                      "QH01 vs L01" , Comparison_2 ) )
+  All_DMPs_baseline$Comparison <- All_DMPs_baseline$Comparison_2
+  All_DMPs_baseline$Comparison_2 <- NULL
 }
-All_DMPs_ecto <- All_DMPs
 
-for (l in seq_along(DMPs_Meso_filtered)) {
-  All_DMPs_i <- as.data.frame(unique(unlist(lapply(DMPs_Meso_filtered[[l]], function(x) rownames(x) )))) 
-  colnames(All_DMPs_i) <- "Probe"
-  All_DMPs_i$Comparison <- names(DMPs_Meso_filtered)[l]
-  if (l==1) {
-    All_DMPs <- All_DMPs_i
-  } else {
-    All_DMPs <- rbind(All_DMPs,All_DMPs_i)
-  }  
-  
-}
-All_DMPs_meso <- All_DMPs
-
-rm(All_DMPs,All_DMPs_i,l)
-
+# Calculate intersection lengths
+comparison_names <- unique(All_DMPs_baseline$Comparison)
 All_DMP_char_vector <- character()
-
-comparison_names_time <- unique(All_DMPs_ecto$Comparison)
-
 All_DMP_counts <- list()
-
-for (i in seq_along(comparison_names_time)) {
-  
-  # 1. BASELINE SETUP
-  if (comparison_names_time[i]!="CL01 vs L01") {
-    lines <- strsplit(comparison_names_time[i]," vs ")[[1]]
-    lines <- paste0(lines[2]," vs ",lines[1])
-    baseline <- All_DMPs_baseline %>% filter(Comparison==lines) %>% pull(Probe)
-  } else {
-    baseline <- All_DMPs_baseline %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
-  }
+for (i in seq_along(comparison_names)) {
+  # Probes called significant for either baseline or each diff. process
+  baseline <- All_DMPs_baseline %>% filter(Comparison==comparison_names[i]) %>% pull(Probe)
   baseline <-  unique(baseline)
-
-  # 2. TEMPORAL DMPs 
-  endo <- All_DMPs_endo %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
+  endo <- All_DMPs_Endo %>% filter(Comparison==comparison_names[i]) %>% pull(Probe)
   endo <- unique(endo)
-  ecto <- All_DMPs_ecto %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
+  ecto <- All_DMPs_Ecto %>% filter(Comparison==comparison_names[i]) %>% pull(Probe)
   ecto <- unique(ecto)
-  meso <- All_DMPs_meso %>% filter(Comparison==comparison_names_time[i]) %>% pull(Probe)
+  meso <- All_DMPs_Meso %>% filter(Comparison==comparison_names[i]) %>% pull(Probe)
   meso <- unique(meso)
-  All_DMP_char_vector <- unique(c(All_DMP_char_vector,endo,ecto,meso,baseline))
-  
-  # 3. DEFINE MASTER SET (Total is the union of ALL 4 sets)
   Total <- unique(c(baseline, endo, ecto, meso))
-  
-  # 4. PARTITIONING TEMPORAL DMPs (endo, ecto, meso)
-  
-  # Triple Intersection
+  All_DMP_char_vector <- unique(c(All_DMP_char_vector,Total))  
+  # All 3 diff. processes
   Ecto_and_meso_and_endo <- intersect(intersect(meso, ecto), endo)
-  
-  # Double Intersections (excluding the triple)
+  # Double intersections (excluding the triple)
   Ecto_and_meso <- setdiff(intersect(ecto, meso), Ecto_and_meso_and_endo)
   Endo_and_meso <- setdiff(intersect(endo, meso), Ecto_and_meso_and_endo)
   Endo_and_ecto <- setdiff(intersect(endo, ecto), Ecto_and_meso_and_endo)
-  
-  # Single Intersections (unique to each temporal layer)
+  # Single intersections (unique to each temporal layer)
   Endo_only <- setdiff(endo, unique(c(ecto, meso)))
   Ecto_only <- setdiff(ecto, unique(c(endo, meso)))
   Meso_only <- setdiff(meso, unique(c(endo, ecto)))
-  
-  # 5. DEFINE BASELINE ONLY
-  
-  # The Baseline probes that are NOT in any of the above partitioned temporal groups
+  # Baseline probes only
   All_temporal_probes <- unique(c(Ecto_and_meso_and_endo, Ecto_and_meso, Endo_and_meso,
                                   Endo_and_ecto, Endo_only, Ecto_only, Meso_only))
-  
-  # Baseline_only are probes in the baseline set that are NOT in any of the 7 partitions above
   Baseline_only <- setdiff(Total, All_temporal_probes)
-  
-  # 6. CALCULATE LENGTHS
+  # Lengths
   Baseline_only_count <- length(Baseline_only)
   Ecto_and_meso_and_endo_count <- length(Ecto_and_meso_and_endo)
   Ecto_and_meso_count <- length(Ecto_and_meso)
@@ -270,8 +176,7 @@ for (i in seq_along(comparison_names_time)) {
   Endo_only_count <- length(Endo_only)
   Ecto_only_count <- length(Ecto_only)
   Meso_only_count <- length(Meso_only)
-  
-  # 7. ASSEMBLE DATA FRAME (8 ROWS)
+  # Data frame with all counts 
   All_DMPs_i <- data.frame(
     count = c(Baseline_only_count,
               Ecto_and_meso_and_endo_count,
@@ -289,38 +194,30 @@ for (i in seq_along(comparison_names_time)) {
                       "Endo. diff. only",
                       "Ecto. diff. only",
                       "Meso. diff. only"),
-    Pair = comparison_names_time[i]
+    Pair = comparison_names[i]
   )
-  
-  # 8. VERIFICATION (Optional: Check that the sum of parts equals Total)
-  # if (sum(All_DMPs_i$count) != length(Total)) {
-  #   warning(paste("Total mismatch for", comparison_names_time[i]))
-  # }
-  
-  # 9. STORE AND CLEAN
   All_DMP_counts[[i]] <- All_DMPs_i
-  # Using local variables makes rm() unnecessary but harmless
 }
-rm(comparison_names_time)
-rm(ecto,meso,endo,i,lines,baseline)
+rm(i,All_DMPs_i,Baseline_only_count,Ecto_and_meso_and_endo_count,Ecto_and_meso_count,
+   Endo_and_meso_count,Endo_and_ecto_count, Endo_only_count,Ecto_only_count,Meso_only_count,
+   Ecto_and_meso_and_endo, Ecto_and_meso, Endo_and_meso,
+                                  Endo_and_ecto, Endo_only, Ecto_only, Meso_only,All_temporal_probes,Baseline_only,
+   Total,meso, ecto, endo,baseline,comparison_names)
 All_DMP_counts <- bind_rows(All_DMP_counts)
-colnames(All_DMP_counts)[1] <- "count"
-
-All_DMP_counts$Pair <- factor(All_DMP_counts$Pair)
 
 ggrosepie(All_DMP_counts, group_key = c("Pair","Intersections"), count_type = "count", 
           border_size = 0.5, label_info = "ratio",donut_label = F,donut_frac = 0,
-          show_label = T, show_tick = F,label_size = 3) +
+          sort = TRUE,
+          show_label = T, show_tick = F,label_size = 2) +
   scale_fill_brewer("Baseline / diff. process",palette="Set3") +
     theme(legend.box.margin = margin(t = 0, r = 0, b = 0, l = 20, unit = "pt"),
           plot.subtitle = element_text(hjust = 0.5) ) +
   labs(title = "Cell line comparions - all DMPs" ,
        subtitle = paste0("(Total ",length(All_DMP_char_vector)," out of ",nrow(beta_values_data_frame)," (",round(length(All_DMP_char_vector) / nrow(beta_values_data_frame) * 100,1)," %)",")\n"  )         ) + 
-  theme(legend.position = "right",plot.title = element_text(hjust = 0.5))
-
-rm(list = ls(pattern = "^All"))
-
-
+  theme_void(base_size = 7.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5) ,
+        plot.subtitle = element_text(hjust = 0.5),
+        plot.margin = unit(c(0, 0, 0, 0.7), "cm"))
 
 
 
@@ -328,8 +225,17 @@ rm(list = ls(pattern = "^All"))
 gc()
 
 
-
 ```
+
+
+
+```{r}
+knitr::knit_exit()
+```
+
+
+
+
 
 ## Overlaps 
 
