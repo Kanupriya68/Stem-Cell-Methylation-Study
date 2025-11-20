@@ -78,11 +78,13 @@ gc()
 
 ```
 
-## Numbers
+## Numbers of methylation probes changing between cell lines at baseline pluripotency and throughout each differentiation process
+
+A high-level summary of the DMPs identified across all pairwise cell line comparisons, revealing both the magnitude and context of methylation changes, is indicated in @fig-numbers. The total number of DMPs is variable across the comparisons, with the CL01 vs L01 comparison contributing the least to the total differences (11.05%). This observation aligns with our expectation, as these two cell lines were generated from the same parental cell line and are assumed to be largely isogenic, thus exhibiting minimal epigenetic differences. Furthermore, the analysis of the concentric rings reveals that the ectoderm differentiation process is associated with the most numerous changes among all pairwise comparisons. This suggests that the ectoderm differentiation protocol induces the most widespread and dynamic methylation changes compared to the endoderm and mesoderm differentiation protocols.
 
 ```{r numbers, results=F ,dpi=600,out.width="98%",fig.width=5.8,fig.height=5, message=FALSE}
 #| label: fig-numbers
-#| fig-cap: "s       "
+#| fig-cap: "Distribution and proportion of differentially methylated probes (DMPs) across cell line comparisons and differentiation processes. The total number of DMPs identified across the six pairwise cell line comparisons is visualized in each radial segment, along with the proportion of these DMPs that are found only at baseline or throughout specific differentiation protocol(s) (concentric coloured rings). The percentage indicated in each segment indicates its proportional contribution to the total DMPs identified across all comparisons and conditions."
 #| fig-align: left
 
 # Generation of data frame listing all baseline DMPs grouped by pairwise comparison
@@ -226,6 +228,8 @@ gc()
 
 
 ```
+
+
 
 
 
