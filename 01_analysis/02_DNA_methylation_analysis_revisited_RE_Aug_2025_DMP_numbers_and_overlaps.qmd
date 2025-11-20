@@ -229,6 +229,112 @@ gc()
 
 ```
 
+## Overlap analyses
+
+`r length(beta_values_data_frame$barcode)`
+
+```{r overlap_functions, results=F}
+
+plot_eulers <- function(list_of_lists,cex_reference=0.8,
+                        shape="ellipse",color_scheme="Set3",main_title) {
+  plots <- list()
+  for (l in seq_along(list_of_lists)) {
+    euler <- euler( list_of_lists[[l]],shape = shape)
+    n_DMPs <- length(unique(unlist(list_of_lists[[l]])))
+    t_probes <- length(beta_values_data_frame$barcode)
+    perc <- round(n_DMPs/t_probes*100,1)
+    #title <- paste0(names(list_of_lists)[l] , "\nTotal ",n_DMPs," DMPs (",perc,"% of assayed probes)"  ) 
+    title <- names(list_of_lists)[l]
+    sub <-  paste0("Total ",n_DMPs," DMPs (",perc,"% of assayed probes)"  ) 
+    plot <- plot(euler, 
+                 quantities = FALSE,
+                 #quantities = list(cex = cex_reference/1.5),
+                 lty = 1:3 ,
+                 #legend = list(side = "right",cex = cex_reference/1.5 , vgap = 0),
+                 labels = list(cex = cex_reference*0.9 , fontface = 1) ,legend = F,
+                 main = list(label = title  , cex = cex_reference*1.5),
+                 sub = list(label = sub  , cex = cex_reference),
+                 fills = brewer.pal(n =  length(list_of_lists[[l]]) , name = color_scheme)  ) 
+    
+    sub_grob <- textGrob(
+        label = sub,
+        x = 0.5, y = 0.5, 
+        gp = gpar(fontsize = cex_reference * 0.9 * 11, fontface = "plain")
+    )
+    
+    plot <- arrangeGrob(
+        plot, 
+        sub_grob, 
+        heights = c(10, 1), # Plot gets 10 units of height, subtitle gets 1
+        ncol = 1
+    )
+    
+    
+    plots[[l]] <- plot 
+  }
+  
+  arranged_plots <-ggarrange(plotlist=plots )
+
+  final_figure <- annotate_figure(arranged_plots,
+    top = text_grob(main_title, face = "bold", size = cex_reference * 1.6 * 11))
+  
+  print(final_figure)
+  
+}
+
+
+
+```
+
+### Comparisons of differences between cell lines for baseline and each differentiation process
+
+```{r overlaps_pairwise_comparisons, dpi=600,out.width="98%",fig.width=8,fig.height=7 , message=TRUE}
+#| label: fig-overlaps_pairwise_comparisons
+#| fig-cap: "-------------------------------------"
+#| fig-align: left
+
+list_of_lists <- list()
+list_of_lists <- append(list_of_lists, list(split(All_DMPs_baseline$Probe, All_DMPs_baseline$Comparison)) )
+list_of_lists <- append(list_of_lists, list(split(All_DMPs_Endo$Probe, All_DMPs_Endo$Comparison)) )
+list_of_lists <- append(list_of_lists, list(split(All_DMPs_Ecto$Probe, All_DMPs_Ecto$Comparison)) )
+list_of_lists <- append(list_of_lists, list(split(All_DMPs_Meso$Probe, All_DMPs_Meso$Comparison)) )
+names(list_of_lists) <- c("Baseline","Endoderm diff.","Ectoderm diff.","Mesoderm diff.")
+
+plot_eulers(list_of_lists,main_title="Overlaps of differences between cell lines\nfor baseline and each differentiation process")
+
+rm(list_of_lists)
+
+```
+
+### Comparisons of baseline differences with temporal differences
+
+```{r overlaps_baseline_temporal, dpi=600,out.width="98%",fig.width=8,fig.height=7 , message=TRUE}
+#| label: fig-overlaps_baseline_temporal
+#| fig-cap: "-------------------------------------"
+#| fig-align: left
+
+contrasts <- unique(All_DMPs_baseline$Comparison)
+
+list_of_lists <- list()
+for (c in seq_along(contrasts)) {
+  list_of_lists_c <- list()
+  list_of_lists_c[[1]] <- subset(All_DMPs_baseline,Comparison==contrasts[c])$Probe
+  list_of_lists_c[[2]] <- subset(All_DMPs_Endo,Comparison==contrasts[c])$Probe
+  list_of_lists_c[[3]] <- subset(All_DMPs_Ecto,Comparison==contrasts[c])$Probe
+  list_of_lists_c[[4]] <- subset(All_DMPs_Meso,Comparison==contrasts[c])$Probe
+  names(list_of_lists_c) <- c("Baseline","Endoderm diff.","Ectoderm diff.","Mesoderm diff.")
+  list_of_lists[[c]] <- list_of_lists_c
+}
+names(list_of_lists) <- contrasts
+rm(contrasts,c,list_of_lists_c)
+
+
+plot_eulers(list_of_lists,main_title="Overlaps of baseline differences with temporal differences")
+
+rm(list_of_lists)
+
+```
+
 
 
 
@@ -236,7 +342,6 @@ gc()
 ```{r}
 knitr::knit_exit()
 ```
-
 
 
 
@@ -511,9 +616,7 @@ chord_diagram(DMPs_Meso_filtered,"Pairwise overlaps - endoderm differentiation")
 
 ```
 
-```{r}
-knitr::knit_exit()
-```
+
 
 
 ## Relevant files capturing results are transferred to AWS S3 (not executed for the time being)
