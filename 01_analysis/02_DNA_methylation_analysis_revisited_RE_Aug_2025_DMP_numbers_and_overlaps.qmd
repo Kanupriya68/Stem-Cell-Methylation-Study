@@ -44,6 +44,7 @@ library(circlize)
 library(ggpie)
 library(RColorBrewer)
 library(ggpubr)
+library(annotatr)
 ```
 
 ```{r session_info, eval=FALSE}
@@ -231,7 +232,7 @@ gc()
 
 ## Overlap analyses
 
-`r length(beta_values_data_frame$barcode)`
+Overlap analysis was carried out to determine, among all assayed probes (N = `r length(beta_values_data_frame$barcode)`), the degree of shared differentially methylated probes (DMPs) for the six pairwise cell line comparisons, both at baseline and within the context of the three differentiation processes (edoderm, ectoderm, and mesoderm).
 
 ```{r overlap_functions, results=F}
 
@@ -288,9 +289,21 @@ plot_eulers <- function(list_of_lists,cex_reference=0.8,
 
 ### Comparisons of differences between cell lines for baseline and each differentiation process
 
+The four diagrams in @fig-overlaps_pairwise_comparisons provide a detailed visual breakdown of how DMPs overlap between the six pairwise cell line comparisons, examining them independently at baseline and within each of the three differentiation contexts.
+
+* **Baseline overlaps:** The baseline plot (top-left) reveals substantial overlaps among many of the cell line comparisons. The CL01 vs L01 comparison shows a relatively small number of DMPs, as expected given that CL01 and L01, being isogenic, exhibit fewer inherent epigenetic differences.
+
+* **Differentiation-specific overlaps:**
+
+  + Ectoderm differentiation (bottom-left) stands out with the largest total number of DMPs, indicating the most extensive and dynamic methylation changes occur during this process. The large, central overlapping area suggests a significant convergence of DMPs across all cell line comparisons.
+  
+  + Similarly, the endoderm and mesoderm differentiation plots (top-right and bottom-right, respectively) show that a core set of DMPs are common to all comparisons. Lower overall DMP counts are observed compared to ectoderm differentiation. 
+
+In summary, while baseline differences between cell lines are evident, the ectoderm differentiation process consistently induces the most widespread and numerous epigenetic changes, involving significant overlaps between DMPs identified in different cell line comparisons. This suggests that ectodermal differentiation is associated with the most pronounced and complex DNA methylation remodelling.
+
 ```{r overlaps_pairwise_comparisons, dpi=600,out.width="98%",fig.width=8,fig.height=7 , message=TRUE}
 #| label: fig-overlaps_pairwise_comparisons
-#| fig-cap: "-------------------------------------"
+#| fig-cap: "Overlaps of differentially methylated probes (DMPs) across cell line comparisons at baseline and within each differentiation process. Euler-like diagrams illustrating the common and unique DMPs between the six pairwise cell line comparisons, analysed separately for the baseline condition and each of the three differentiation processes (endoderm, ectoderm, and mesoderm). Each ellipse or circle represents a specific pairwise cell line comparison, and the overlapping regions indicate shared DMPs. The total number of DMPs for either baseline comparisons or each process, along with its proportion of the total assayed probes, is noted below each plot."
 #| fig-align: left
 
 list_of_lists <- list()
@@ -300,7 +313,7 @@ list_of_lists <- append(list_of_lists, list(split(All_DMPs_Ecto$Probe, All_DMPs_
 list_of_lists <- append(list_of_lists, list(split(All_DMPs_Meso$Probe, All_DMPs_Meso$Comparison)) )
 names(list_of_lists) <- c("Baseline","Endoderm diff.","Ectoderm diff.","Mesoderm diff.")
 
-plot_eulers(list_of_lists,main_title="Overlaps of differences between cell lines\nfor baseline and each differentiation process")
+plot_eulers(list_of_lists,main_title="Overlaps of pairwise differences between cell lines\nfor baseline and each differentiation process")
 
 rm(list_of_lists)
 
@@ -308,9 +321,17 @@ rm(list_of_lists)
 
 ### Comparisons of baseline differences with temporal differences
 
-```{r overlaps_baseline_temporal, dpi=600,out.width="98%",fig.width=8,fig.height=7 , message=TRUE}
+The six Euler-like diagrams in @fig-overlaps_baseline_temporal explore the relationship between the intrinsic epigenetic differences of the cell lines (baseline DMPs) and the dynamic methylation changes induced during the three differentiation protocols that are also cell line-dependent (temporal DMPs). The following is observed:
+
+* **Dominance of temporal DMPs in ectoderm differentiation:** In nearly all comparisons, the ectoderm differentiation process (purple) has the largest set of DMPs, emphasizing its role as the most epigenetically dynamic protocol. For example, in the CL01 vs L01 comparison, the ectoderm set is dramatically larger than the baseline set, accounting for most of the total DMPs.
+
+* **Baseline differences:** Baseline DMPs are generally the smallest set in most comparisons, particularly in CL01 vs L01, which supports their assumed isogenic nature. However, for comparisons involving QH01 and RCiB10 (e.g., QH01 vs RCiB10 or RCiB10 vs L01), the baseline set is substantial, indicating significant constitutive epigenetic differences that exist even before differentiation begins.
+
+* **Shared vs unique changes:** The diagrams highlight that many DMPs are unique to a specific differentiation context. However, there are significant overlaps, particularly between the different temporal processes and the baseline. The presence of four-way overlaps (baseline, endoderm, ectoderm, and mesoderm) in comparisons like QH01 vs RCiB10 suggests that a core set of probes are involved in both intrinsic cell line identity and are also the most prone to temporal reprogramming during various differentiation cues.
+
+```{r overlaps_baseline_temporal, dpi=600,out.width="98%",fig.width=10,fig.height=7 , message=TRUE}
 #| label: fig-overlaps_baseline_temporal
-#| fig-cap: "-------------------------------------"
+#| fig-cap: "Overlaps of baseline differentially methylated probes (DMPs) with temporal DMPs. Euler-like diagrams illustrating the common and unique DMPs between baseline differences and those reflecting both temporal and cell line-dependent effects for each of the three differentiation processes (endoderm, ectoderm, and mesoderm). Six separate plots are shown, one for each pairwise cell line comparison. Each ellipse or circle represents a set of DMPs, and the overlapping regions indicate shared DMPs. The total number of DMPs is noted below each plot, along with its proportion of the total assayed probes."
 #| fig-align: left
 
 contrasts <- unique(All_DMPs_baseline$Comparison)
@@ -332,6 +353,40 @@ rm(contrasts,c,list_of_lists_c)
 plot_eulers(list_of_lists,main_title="Overlaps of baseline differences with temporal differences")
 
 rm(list_of_lists)
+
+```
+
+## Assignment of DMPs to genomic annotations
+
+```{r annotations, results=F }
+probe_info <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
+probe_info <- as.data.frame(probe_info)
+probe_info$Probe <- rownames(probe_info)
+
+DMP_DFs <- ls(pattern = "All_DMPs")
+
+DMP_DF_list <- list()
+
+for (i in seq_along(DMP_DFs)) {
+  DMP_DF_i <- eval(parse(text = DMP_DFs[i]))
+  DMP_DF_i <- merge(DMP_DF_i,probe_info %>% filter(Probe %in% DMP_DF_i$Probe  ) ,all=F)
+  DMP_DF_i <- DMP_DF_i %>% separate_rows(UCSC_RefGene_Group, sep = ";")
+  DMP_DF_i$UCSC_RefGene_Group[DMP_DF_i$UCSC_RefGene_Group==""] <- "Distal"
+  DMP_DF_i$Process <- DMP_DFs[i]
+  DMP_DF_list[[i]] <- DMP_DF_i
+}
+
+rm(i, DMP_DF_i,DMP_DFs)
+
+
+
+gc()
+
+temp <- as.data.frame(probe_info[1:30,])
+
+all(beta_values_data_frame$barcode %in% rownames(probe_info))
+
+rm(temp)
 
 ```
 
