@@ -223,7 +223,7 @@ ggrosepie(All_DMP_counts, group_key = c("Pair","Intersections"), count_type = "c
         plot.margin = unit(c(0, 0, 0, 0.7), "cm"))
 
 
-
+rm(All_DMP_char_vector)
 
 gc()
 
@@ -358,7 +358,9 @@ rm(list_of_lists)
 
 ## Assignment of DMPs to genomic annotations
 
-```{r annotations, results=F }
+We then inspected the types of genomic annotations associated with the DMPs to understand the functional context of the epigenetic changes. 
+
+```{r gene_annotations_prep, results=F}
 probe_info <- getAnnotation(IlluminaHumanMethylationEPICanno.ilm10b4.hg19)
 probe_info <- as.data.frame(probe_info)
 probe_info$Probe <- rownames(probe_info)
@@ -371,25 +373,72 @@ for (i in seq_along(DMP_DFs)) {
   DMP_DF_i <- eval(parse(text = DMP_DFs[i]))
   DMP_DF_i <- merge(DMP_DF_i,probe_info %>% filter(Probe %in% DMP_DF_i$Probe  ) ,all=F)
   DMP_DF_i <- DMP_DF_i %>% separate_rows(UCSC_RefGene_Group, sep = ";")
-  DMP_DF_i$UCSC_RefGene_Group[DMP_DF_i$UCSC_RefGene_Group==""] <- "Distal"
+  DMP_DF_i$UCSC_RefGene_Group[DMP_DF_i$UCSC_RefGene_Group==""] <- "IGR"
   DMP_DF_i$Process <- DMP_DFs[i]
   DMP_DF_list[[i]] <- DMP_DF_i
 }
 
 rm(i, DMP_DF_i,DMP_DFs)
 
+Annotated_DMPs <- bind_rows(DMP_DF_list); rm(DMP_DF_list)
 
+Annotated_DMP_RefGene_Group_counts <- Annotated_DMPs %>% count(Comparison, Process, UCSC_RefGene_Group, sort = TRUE)
 
-gc()
+rm(Annotated_DMPs)
 
-temp <- as.data.frame(probe_info[1:30,])
+Annotated_DMP_RefGene_Group_counts$count <- Annotated_DMP_RefGene_Group_counts$n
 
-all(beta_values_data_frame$barcode %in% rownames(probe_info))
-
-rm(temp)
+Annotated_DMP_RefGene_Group_counts$Process <- gsub("All_DMPs_","",Annotated_DMP_RefGene_Group_counts$Process)
+Annotated_DMP_RefGene_Group_counts$Process <- gsub("base","Base",Annotated_DMP_RefGene_Group_counts$Process)
+Annotated_DMP_RefGene_Group_counts$Process <- gsub("Endo","Endo. diff.",Annotated_DMP_RefGene_Group_counts$Process)
+Annotated_DMP_RefGene_Group_counts$Process <- gsub("Ecto","Ecto. diff.",Annotated_DMP_RefGene_Group_counts$Process)
+Annotated_DMP_RefGene_Group_counts$Process <- gsub("Meso","Meso. diff.",Annotated_DMP_RefGene_Group_counts$Process)
 
 ```
 
+The radial plots in @fig-gene_annotations_plot demonstrate the gene-based genomic location of DMPs, categorized by cell line comparison and context (i.e., baseline or each differentiation route). The annotations used to categorize these probes are provided by Illumina as part of the EPIC array information. It is important to note that a single probe was assigned multiple types of feature (e.g., both *Body* and *TSS1500*). In all comparisons, the most numerous DMPs are consistently located within gene body regions (encompassing *Body*, *1stExon*, and *ExonBnd*, as well as introns and exons other than the first one), followed by intergenic elements. This overall prevalence of gene dody DMPs is notable, but it is also recognized that within these gene bodies, regulatory regions may be embedded, such as enhancers or alternative promoters. Curiously, the high proportion of intergenic DMPs highlights a key benefit of the array: it also covers non-coding regions, many of which are regulatory. This emphasis on both gene body and non-coding distal elements means the analysis captures a wider spectrum of changes than expression-based methods like RNA-seq, which are limited to profiling gene transcripts.
+
+```{r gene_annotations_plot, dpi=600,out.width="98%",fig.width=7,fig.height=6 , results=F,message=F}
+#| label: fig-gene_annotations_plot
+#| fig-cap: "Gene-based annotation of differentially methylated probes (DMPs) across cell line comparisons and differentiation contexts. The six radial plots illustrate the genomic location of DMPs identified in each pairwise cell line comparison (e.g., QH01 vs RCiB10). Each plot is segmented radially by the context in which the DMP was detected (i.e., baseline, dndoderm differentiation, ectoderm differentiation, or mesoderm differentiation). The concentric colored rings within each segment show the proportion of DMPs that map to various gene-based annotations, such as promoters (e.g., TSS1500 for probe located within 1500 bp of the transcription start site ), Exon/Intron boundaries, and UTR regions. The total number of DMPs for each comparison and its percentage of the total assayed probes are noted above the respective plot. Abbreviations: ExonBnd, within 20 bases of an exon boundary (i.e., the start or end of an exon); IGR, intergenic region; TSS200, 0-200 bases upstream of the transcription start site (TSS); TSS1500, 200-1500 bases upstream of the TSS; 5'UTR, 5' untranslated region; 3'UTR, 3' untranslated region."
+#| fig-align: left
+
+comparisons <- unique(Annotated_DMP_RefGene_Group_counts$Comparison)
+
+plots <- list()
+for (comp in seq_along(comparisons)) {
+  conts_comp <- Annotated_DMP_RefGene_Group_counts %>% filter(Comparison==comparisons[comp])
+  title <- comparisons[comp]
+  probes <- bind_rows(list(All_DMPs_baseline,All_DMPs_Ecto,All_DMPs_Endo,All_DMPs_Meso)) %>%
+    filter(Comparison==comparisons[comp]) %>% pull(Probe)
+  probes <- length(unique(probes)) 
+  subtitle <- paste0("(Total ",probes," out of ",nrow(beta_values_data_frame)," (",round(probes / nrow(beta_values_data_frame) * 100,1)," %)",")\n"  ) 
+  plots[[comp]] <- ggrosepie(conts_comp, group_key = c("Process","UCSC_RefGene_Group"), 
+                             count_type = "count", 
+                             border_size = 0.5, label_info = "ratio",donut_label = F,
+                             donut_frac = 0,sort = TRUE,show_label = T, show_tick = F,label_size = 2.5) +
+    scale_fill_brewer("Gene-based annotation",palette="Set3") +
+    theme(legend.box.margin = margin(t = 0, r = 0, b = 0, l = 10, unit = "pt"),
+          plot.subtitle = element_text(hjust = 0.5) ) +
+    labs(title = title, subtitle = subtitle      )  + 
+  theme_void(base_size = 7.5) +
+  theme(legend.position = "right",plot.title = element_text(hjust = 0.5) ,
+        plot.subtitle = element_text(hjust = 0.5),
+        plot.margin = unit(c(0, 0, 0, 0.7), "cm")) 
+}
+rm(comparisons,comp,conts_comp,title,subtitle,probes)
+
+
+arranged_plots <- ggarrange(plotlist=plots,common.legend = T , legend = "bottom" )
+
+arranged_plots <- annotate_figure(arranged_plots,
+    top = text_grob( "Gene-based annotation of DMPs\n" , face = "bold", size = 10))
+  
+print(arranged_plots)
+
+rm(plots,arranged_plots)
+
+```
 
 
 
